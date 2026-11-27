@@ -20,8 +20,8 @@
   --edge: #c3ccd6; --edge-2: #d8dfe6;
   --ink: #19222c; --ink-2: #5e6a76;
   --accent: #0f6f7e;
-  --run: #15803d; --stop: #b42318; --plan: #92610a; --unknown: #64748b;
-  --run-bg: #dcf4e4; --stop-bg: #fce4e2; --plan-bg: #fbeeca;
+  --run: #15803d; --stop: #b42318; --plan: #92610a; --prod: #5b4bb7; --unknown: #64748b;
+  --run-bg: #dcf4e4; --stop-bg: #fce4e2; --plan-bg: #fbeeca; --prod-bg: #e8e4fb;
   --floor: #d4dbe3; --floor-2: #c7cfd8; --wall: #94a2b0;
   --zone: rgba(15,111,126,.07); --zone-edge: rgba(15,111,126,.35);
   --store: rgba(148,163,184,.16); --store-edge: rgba(100,116,139,.4);
@@ -29,6 +29,7 @@
   --yard: #dfe4ea; --yard-edge: #b9c3cd;
   --mtop: #eef2f6; --mlit: #cfd8e1; --mdark: #a9b5c1; --steel: #8b98a6;
   --medge: #ffffff; --mshadow: rgba(25,34,44,.13);
+  --sc-top: #e3ebe8; --sc-lit: #c9d6d2; --sc-dark: #afbfba; --sc-w-top: #ece0c8; --sc-w-lit: #d8c8a5; --sc-w-dark: #bfad87;
   --pin: #ffffff; --pin-edge: #243040;
   --ui: 'IBM Plex Sans Thai','Segoe UI',Tahoma,sans-serif;
   --num: 'IBM Plex Mono', ui-monospace, monospace;
@@ -37,8 +38,8 @@
   :root:not([data-theme="light"]) {
     --ground: #0d131a; --face: #192129; --face-2: #141b23;
     --edge: #334049; --edge-2: #28333c; --ink: #e6ebf0; --ink-2: #94a3b2;
-    --accent: #3fc8da; --run: #4ade80; --stop: #fca5a5; --plan: #fbbf24; --unknown: #94a3b8;
-    --run-bg: #10301e; --stop-bg: #381513; --plan-bg: #352507;
+    --accent: #3fc8da; --run: #4ade80; --stop: #fca5a5; --plan: #fbbf24; --prod: #a5b4fc; --unknown: #94a3b8;
+    --run-bg: #10301e; --stop-bg: #381513; --plan-bg: #352507; --prod-bg: #1e1b3a;
     --floor: #18212b; --floor-2: #141c25; --wall: #44525f;
     --zone: rgba(63,200,218,.07); --zone-edge: rgba(63,200,218,.3);
     --store: rgba(148,163,184,.1); --store-edge: rgba(148,163,184,.28);
@@ -46,6 +47,7 @@
     --yard: #151c24; --yard-edge: #2d3844;
     --mtop: #4a5765; --mlit: #333f4b; --mdark: #222c36; --steel: #5d6b7a;
     --medge: #7e8c9b; --mshadow: rgba(0,0,0,.34);
+  --sc-top: #3a4a46; --sc-lit: #2b3834; --sc-dark: #1f2926; --sc-w-top: #5d503a; --sc-w-lit: #493e2d; --sc-w-dark: #372f22;
     --pin: #0f1720; --pin-edge: #5b6b7d;
     color-scheme: dark;
   }
@@ -53,8 +55,8 @@
 :root[data-theme="dark"] {
   --ground: #0d131a; --face: #192129; --face-2: #141b23;
   --edge: #334049; --edge-2: #28333c; --ink: #e6ebf0; --ink-2: #94a3b2;
-  --accent: #3fc8da; --run: #4ade80; --stop: #fca5a5; --plan: #fbbf24; --unknown: #94a3b8;
-  --run-bg: #10301e; --stop-bg: #381513; --plan-bg: #352507;
+  --accent: #3fc8da; --run: #4ade80; --stop: #fca5a5; --plan: #fbbf24; --prod: #a5b4fc; --unknown: #94a3b8;
+  --run-bg: #10301e; --stop-bg: #381513; --plan-bg: #352507; --prod-bg: #1e1b3a;
   --floor: #18212b; --floor-2: #141c25; --wall: #44525f;
   --zone: rgba(63,200,218,.07); --zone-edge: rgba(63,200,218,.3);
   --store: rgba(148,163,184,.1); --store-edge: rgba(148,163,184,.28);
@@ -62,6 +64,7 @@
   --yard: #151c24; --yard-edge: #2d3844;
   --mtop: #4a5765; --mlit: #333f4b; --mdark: #222c36; --steel: #5d6b7a;
   --medge: #7e8c9b; --mshadow: rgba(0,0,0,.34);
+  --sc-top: #3a4a46; --sc-lit: #2b3834; --sc-dark: #1f2926; --sc-w-top: #5d503a; --sc-w-lit: #493e2d; --sc-w-dark: #372f22;
   --pin: #0f1720; --pin-edge: #5b6b7d;
   color-scheme: dark;
 }
@@ -117,6 +120,8 @@ h1 { font-size: 22px; font-weight: 700; margin: 0; }
 .dot[data-s="stop"]::after { background: var(--stop); animation: blink 1s steps(1) infinite; }
 .dot[data-s="plan"] { border-color: var(--plan); }
 .dot[data-s="plan"]::after { background: var(--plan); }
+.dot[data-s="prod"] { border-color: var(--prod); }
+.dot[data-s="prod"]::after { background: var(--prod); }
 .dot[data-s="unknown"]::after { background: none; border-top: 2px solid var(--unknown); margin-top: 3px; }
 @keyframes beat { 0%,100% { opacity: 1 } 50% { opacity: .25 } }
 @keyframes blink { 0%,49% { opacity: 1 } 50%,100% { opacity: .1 } }
@@ -181,6 +186,22 @@ g.mc[data-move="0"] .crawl { animation-play-state: paused; }
 /* [hidden] เป็นกฎของเบราว์เซอร์ที่แพ้ display ของผู้เขียนเสมอ
    ไม่มีบรรทัดนี้ แถบล็อกอินจะค้างอยู่ทั้งที่ล็อกอินไปแล้ว */
 .demo[hidden] { display: none; }
+/* โหมดโฟกัสผัง: แผงรอบ ๆ พับเก็บได้ (ค่าเริ่มต้น = พับหมด เหลือผังกับสถานะ) — เปิดทีละแผงจากแถบปุ่มใต้ตัวเลขสรุป จำไว้ในเครื่อง
+   .fold ซ่อนด้วย !important เพราะ .demo/.card ตั้ง display ของตัวเองไว้ และบางแผงยังมี [hidden] ของโค้ดเดิมคุมซ้อนอยู่ (ต้องเปิดทั้งสองถึงจะเห็น) */
+.fold:not(.open) { display: none !important; }
+.stage.solo { grid-template-columns: 1fr; }
+.stage.solo .scene svg { max-height: calc(100vh - 210px); }
+.panelbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.panelbar .grow { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.pbtn { font-family: var(--ui); font-size: 11.5px; font-weight: 600; color: var(--ink-2); background: var(--face);
+  border: 1px solid var(--edge); padding: 5px 11px; cursor: pointer; min-height: 30px; }
+.pbtn:hover { color: var(--accent); border-color: var(--accent); }
+.pbtn[aria-pressed="true"] { background: var(--accent); color: var(--face); border-color: var(--accent); }
+.apill { font-family: var(--ui); font-size: 12px; font-weight: 700; color: var(--stop); background: var(--stop-bg);
+  border: 1px solid var(--stop); padding: 4px 10px; cursor: pointer; min-height: 30px; }
+.apill:hover { filter: brightness(.96); }
+.aok { font-size: 12px; font-weight: 600; color: var(--run); }
+.mapleg { border-top: 1px solid var(--edge-2); background: var(--face-2); }
 .demo strong { color: var(--ink); font-weight: 600; }
 .demo button { font-family: var(--ui); font-size: 11.5px; font-weight: 600; color: var(--ink);
                background: var(--face); border: 1px solid var(--edge); padding: 4px 10px; cursor: pointer; }
@@ -206,6 +227,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 640px) {
   #detailCard { order: 4; } #flowCard { order: 5; } .stage { order: 3; display: flex; flex-direction: column; }
   #loginBar, #offPanel { order: 6; } .wrap > .foot { order: 7; }
+  .pbtn, .apill { min-height: 44px; padding: 0 14px; }
   .stage .card-h .note { display: none; }
   .stage > .card { order: -1; }
   .scene svg { height: 58vh; }
@@ -234,13 +256,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   <div class="tally" id="tally"></div>
 
-  <div class="card" id="flowCard">
+  <!-- เครื่องที่หยุดเสียอยู่ (กดเพื่อดูรายละเอียด) + ปุ่มเปิด/ปิดแผงต่าง ๆ — ค่าเริ่มต้นพับแผงหมด เห็นผังกับสถานะก่อน -->
+  <div class="panelbar" id="panelBar"></div>
+
+  <div class="card fold" id="flowCard">
     <div class="card-h"><h2>ลำดับการไหลของงาน</h2>
       <span class="note">ผสม → เอ็กซ์ทรูด → เคลือบ UV → ตัด-ตีคลิ๊ก → ติดโฟม XPE → แพ็กกิ้ง · กดขั้นเพื่อดูเครื่องในขั้นนั้น</span></div>
     <div class="flowbar" id="flowbar"></div>
   </div>
 
-  <div class="demo" id="loginBar" hidden>
+  <div class="demo fold" id="loginBar" hidden>
     <strong>ดูได้เลย</strong>
     <span>ล็อกอินเฉพาะตอนจะเปลี่ยนสถานะเครื่อง หรืออยากเห็นสาเหตุที่หยุดกับชื่อผู้บันทึก</span>
     <input id="liEmail" type="email" placeholder="อีเมล" autocomplete="username"
@@ -251,26 +276,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     <span id="liMsg"></span>
   </div>
 
-  <div class="demo" id="offPanel" hidden>
+  <div class="demo fold" id="offPanel" hidden>
     <strong>ยังไม่ได้วางตำแหน่งในผัง</strong>
     <span id="offList"></span>
   </div>
 
   <div class="stage">
-    <div style="display:flex;flex-direction:column;gap:12px">
+    <div id="listCol" class="fold" style="display:flex;flex-direction:column;gap:12px">
       <div class="card">
         <div class="card-h"><h2>เครื่องจักรหลัก</h2><span class="age" data-f="live" id="stAge">—</span></div>
         <div id="list"></div>
-      </div>
-      <div class="card">
-        <div class="card-h"><h2>สัญลักษณ์</h2></div>
-        <div class="legend">
-          <span><i class="sw" style="background:var(--run)"></i> เดินอยู่</span>
-          <span><i class="sw" style="background:var(--stop)"></i> หยุดเสีย</span>
-          <span><i class="sw" style="background:var(--plan)"></i> หยุดตามแผน PM</span>
-          <span><i class="sw" style="background:var(--unknown)"></i> ไม่ทราบสถานะ</span>
-          <span><i class="sw" style="background:repeating-linear-gradient(90deg,var(--stop) 0 3px,transparent 3px 8px)"></i> เส้นแดงประ = ของไม่ไหล (ขั้นก่อนหน้าเสียทั้งขั้น)</span>
-        </div>
       </div>
     </div>
 
@@ -291,11 +306,21 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
           <button type="button" id="zFit" title="พอดีจอ">&#8982;</button>
         </div>
       </div>
+      <!-- สัญลักษณ์สี: อยู่ใต้ผังเสมอ (เดิมอยู่คอลัมน์ซ้ายที่พับเก็บแล้ว) — ผังที่ไม่มีคำอธิบายสีอ่านไม่ได้ -->
+      <div class="legend mapleg">
+        <span><i class="sw" style="background:var(--run)"></i> เดินอยู่</span>
+        <span><i class="sw" style="background:var(--stop)"></i> หยุดเสีย</span>
+        <span><i class="sw" style="background:var(--plan)"></i> หยุดตามแผน PM</span>
+        <span><i class="sw" style="background:var(--prod)"></i> หยุดตามแผนผลิต</span>
+        <span><i class="sw" style="background:var(--unknown)"></i> ไม่ทราบสถานะ</span>
+        <span><i class="sw" style="background:repeating-linear-gradient(90deg,var(--stop) 0 3px,transparent 3px 8px)"></i> เส้นแดงประ = ของไม่ไหล (ขั้นก่อนหน้าเสียทั้งขั้น)</span>
+      </div>
     </div>
   </div>
 
-  <div class="card" id="detailCard">
-    <div class="card-h"><h2 id="dName">รายละเอียดเครื่อง</h2><span class="age" id="dAge">—</span></div>
+  <div class="card fold" id="detailCard">
+    <div class="card-h"><h2 id="dName">รายละเอียดเครื่อง</h2><span class="age" id="dAge">—</span>
+      <button type="button" id="dClose" class="pbtn" style="margin-left:auto">ปิด ✕</button></div>
     <div class="detail">
       <div><h3>สถานะตอนนี้</h3><div class="foot" id="dState"></div></div>
       <div><h3>ค่าล่าสุดที่บันทึกไว้</h3><div id="dParam"></div></div>
@@ -303,7 +328,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     </div>
   </div>
 
-  <p class="foot">รายชื่อเครื่องอ่านจากชีต <code>ทะเบียนเครื่องจักร</code> · สถานะอ่านจากชีต
+  <p class="foot fold" id="infoFoot">รายชื่อเครื่องอ่านจากชีต <code>ทะเบียนเครื่องจักร</code> · สถานะอ่านจากชีต
     <code>บันทึกสถานะเครื่อง</code> ผ่าน <code>apiMachineLog</code> — หน้านี้ไม่ได้เดาสถานะเอง
     เครื่องที่ยังไม่มีใครบันทึกจะขึ้นว่า "ไม่ทราบสถานะ" · ตำแหน่งวางตามโซนในผังโรงงาน
     ปรับพิกัดได้ที่ตาราง <code>LAYOUT</code> ในไฟล์นี้</p>
@@ -876,7 +901,7 @@ function tag(x, y, st, name, id) {
 function placeLabels() {
   const cam = $("#cam"), svg = $("#scene svg");
   if (!cam || !svg) return;
-  const rank = (m) => (m.id === sel ? 0 : { stop: 1, plan: 2, unknown: 3, run: 4 }[state[m.id]]);
+  const rank = (m) => (m.id === sel ? 0 : { stop: 1, plan: 2, unknown: 3, prod: 4, run: 5 }[state[m.id]]);
   const bodyOf = (g) => {
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     g.querySelectorAll(":scope > *:not(.halo)").forEach((c) => {
@@ -971,7 +996,7 @@ function plantModel(state, machines, stages) {
   const count = (ids, st) => ids.filter((i) => state[i] === st).length;
   const st = stages.map((s) => {
     const run = count(s.ids, "run"), total = s.ids.length;
-    return { id: s.id, run: run, stop: count(s.ids, "stop"), plan: count(s.ids, "plan"), unknown: count(s.ids, "unknown"),
+    return { id: s.id, run: run, stop: count(s.ids, "stop"), plan: count(s.ids, "plan"), prod: count(s.ids, "prod"), unknown: count(s.ids, "unknown"),
              total: total, level: run === 0 ? "down" : run < total ? "part" : "full" };
   });
   const flows = [];
@@ -983,13 +1008,13 @@ function plantModel(state, machines, stages) {
 }
 
 
-const LABEL = { run:"เดินอยู่", stop:"หยุดเสีย", plan:"หยุดตามแผน PM", unknown:"ไม่ทราบสถานะ" };
-const FILL = { run:"var(--run)", stop:"var(--stop)", plan:"var(--plan)", unknown:"var(--unknown)" };
+const LABEL = { run:"เดินอยู่", stop:"หยุดเสีย", plan:"หยุดตามแผน PM", prod:"หยุดตามแผนผลิต", unknown:"ไม่ทราบสถานะ" };
+const FILL = { run:"var(--run)", stop:"var(--stop)", plan:"var(--plan)", prod:"var(--prod)", unknown:"var(--unknown)" };
 
 /* ชื่อสถานะฝั่ง server เป็นภาษาไทยและใช้ร่วมกับใบแจ้งซ่อม — แปลงเป็นคีย์สั้นที่ผังใช้
    ค่าที่ไม่รู้จักไม่เดาเป็น "เดินอยู่" เพราะกระดานที่เดาคือกระดานที่หลอกคนหน้าเครื่อง */
-const ST_KEY = { "เดินปกติ":"run", "หยุดเสีย":"stop", "หยุดตามแผน PM":"plan", "หยุด":"stop" };
-const ST_TEXT = { run:"เดินปกติ", stop:"หยุดเสีย", plan:"หยุดตามแผน PM" };
+const ST_KEY = { "เดินปกติ":"run", "หยุดเสีย":"stop", "หยุดตามแผน PM":"plan", "หยุดตามแผนผลิต":"prod", "หยุด":"stop" };
+const ST_TEXT = { run:"เดินปกติ", stop:"หยุดเสีย", plan:"หยุดตามแผน PM", prod:"หยุดตามแผนผลิต" };
 
 const state = {};          // id -> run/stop/plan/unknown
 const raw = {};            // id -> แถวสถานะล่าสุดจาก server (since/note/by/at)
@@ -1013,6 +1038,21 @@ let sel = "", selStage = null, showFlow = true;
    ตอนนี้ตัวเครื่องรวมกันราว 270 KB ของ SVG ถ้าสร้างใหม่ทุกครั้งที่กดเลือก มือถือรุ่นถูกจะสะดุด */
 const GEO = {}, BODY = {};
 const geo = (m) => GEO[VIEW + "|" + m.id] || (GEO[VIEW + "|" + m.id] = (KIND[m.k] || KIND.generic)(m.x, m.y, m));
+
+/* ฉากจากโมเดล SketchUp (SCENERY ใน plant_layout) — ชั้นวาง ฐานเสา สายพาน ถัง ฯลฯ
+   ไม่ใช่เครื่องในทะเบียน: ไม่มีสถานะ กดไม่ได้ วาดก่อนเครื่องเสมอ (เครื่องจึงทับฉากได้ ไม่ใช่ฉากทับเครื่อง) เรียงไกล→ใกล้ตาม x0+y0 เหมือนเครื่อง
+   สีโทนเขียวเทา/น้ำตาลอ่อนต่างจากตัวเครื่อง (เทาฟ้า) จะได้ไม่ปนกับเครื่องที่ต้องดูสถานะ */
+const SCN_COLOR = { rack: "", col: "", conv: "", tank: "", gen: "", pallet: "w-" };
+function sceneryHtml() {
+  let g = "";
+  SCENERY.slice().sort((a, b) => (a.x0 + a.y0) - (b.x0 + b.y0)).forEach((c) => {
+    const w = SCN_COLOR[c.k] || "", W = c.x1 - c.x0, D = c.y1 - c.y0;
+    g += box(c.x0, c.y0, 0, W, D, c.h, "var(--sc-" + w + "top)", "var(--sc-" + w + "lit)", "var(--sc-" + w + "dark)");
+    /* ชั้นวางมีคานคั่นชั้น — เส้นบางบนหน้าที่หันเข้าหาคนดู ให้ดูเป็นชั้นวางไม่ใช่ก้อนทึบ */
+    if (c.k === "rack" && VIEW === "iso") g += vents(c.x0, c.y1, 0, W, c.h, 3);
+  });
+  return g;
+}
 
 function drawScene() {
   /* ไกลไปใกล้ ตาม gx+gy เพื่อให้เครื่องหน้าทับเครื่องหลังถูกชั้น */
@@ -1071,6 +1111,8 @@ function drawScene() {
     g += '<text class="room-t" x="' + p[0] + '" y="' + p[1] + '">' + esc(r.t) + "</text>";
   });
 
+  g += sceneryHtml();
+
   /* เส้นทางการไหลของงาน วาดบนพื้นก่อนตัวเครื่อง จะได้ลอดใต้เครื่องเหมือนทางเดินจริง
      ช่วงไหนที่ขั้นต้นทางไม่มีเครื่องเดินเลย เส้นนั้นหยุดนิ่งและจาง = ไม่มีของส่งต่อ */
   const M = plantModel(state, MACHINES, STAGES);
@@ -1103,8 +1145,8 @@ function drawScene() {
 
   /* ขอบ viewBox ต้องครอบทั้งอาคาร ลาน และเครื่องทุกตัว — เครื่องที่ตั้งอยู่นอกอาคาร
      (คูลลิ่งทาวเวอร์ ห้องกรองน้ำ) ถ้าวัดแค่ขนาดอาคารจะถูกตัดขอบทิ้งเงียบ ๆ */
-  const XB = Math.max(BLD_W + 2, ...YARDS.map((y) => y.x1 + 1), ...MACHINES.map((m) => m.x + 8));
-  const YB = Math.max(BLD_H + 12, ...YARDS.map((y) => y.y1 + 1), ...MACHINES.map((m) => m.y + 6));
+  const XB = Math.max(BLD_W + 2, ...YARDS.map((y) => y.x1 + 1), ...MACHINES.map((m) => m.x + 8), ...SCENERY.map((c) => c.x1 + 1));
+  const YB = Math.max(BLD_H + 12, ...YARDS.map((y) => y.y1 + 1), ...MACHINES.map((m) => m.y + 6), ...SCENERY.map((c) => c.y1 + 1));
   const c1 = P(X0, Y1, 0), c2 = P(XB, Y0, 0), c3 = P(XB, YB, 0), c4 = P(X0, Y0, 0),
         c5 = P(X0, YB, 0), c6 = P(XB, Y1, 0);
   const xs = [c1, c2, c3, c4, c5, c6].map((c) => c[0]), ys = [c1, c2, c3, c4, c5, c6].map((c) => c[1]);
@@ -1231,12 +1273,13 @@ function drawList() {
 }
 
 function drawTally() {
-  const c = { run:0, stop:0, plan:0, unknown:0 };
+  const c = { run:0, stop:0, plan:0, prod:0, unknown:0 };
   MACHINES.forEach((m) => c[state[m.id]]++);
   $("#tally").innerHTML =
     '<span class="tal">เดินอยู่ <b style="color:var(--run)">' + c.run + "</b> / " + MACHINES.length + " เครื่อง</span>" +
     (c.stop ? '<span class="tal">หยุดเสีย <b style="color:var(--stop)">' + c.stop + "</b></span>" : "") +
     (c.plan ? '<span class="tal">หยุดตามแผน PM <b style="color:var(--plan)">' + c.plan + "</b></span>" : "") +
+    (c.prod ? '<span class="tal">หยุดตามแผนผลิต <b style="color:var(--prod)">' + c.prod + "</b></span>" : "") +
     (c.unknown ? '<span class="tal">ไม่ทราบสถานะ <b style="color:var(--unknown)">' + c.unknown + "</b></span>" : "");
 }
 
@@ -1272,7 +1315,7 @@ function drawDetail() {
                                     : "ล็อกอินก่อนจึงจะบันทึกสถานะได้") + "</div>"
     : '<div class="kv"><span>เปลี่ยนเป็น</span>' +
       '<select id="msSt" style="font:inherit;padding:4px 6px;border:1px solid var(--edge);border-radius:6px">' +
-      ["run", "stop", "plan"].map((k) =>
+      ["run", "stop", "plan", "prod"].map((k) =>
         '<option value="' + k + '"' + (k === st ? " selected" : "") + ">" + esc(ST_TEXT[k]) + "</option>").join("") +
       "</select></div>" +
       '<div class="kv"><span>สาเหตุ</span><input id="msNote" placeholder="จำเป็นเมื่อเครื่องหยุด" ' +
@@ -1321,15 +1364,49 @@ function drawStages() {
 
 /* กดเพื่อ "เลือกดู" เท่านั้น — การเปลี่ยนสถานะต้องผ่านปุ่มบันทึกที่มีเหตุผลกำกับ
    กระดานที่กดแล้วสถานะเปลี่ยนทันทีคือกระดานที่ไม่ตรงกับชีต */
+/* ═══ โหมดโฟกัสผัง — แผงรอบ ๆ พับเก็บได้ ═══
+   ค่าเริ่มต้นพับหมด: ผังกับสถานะเต็มจอ (เหมาะกับจอหน้าโรงงานที่เปิดค้างไว้) · เครื่องที่หยุดเสียขึ้นเป็นปุ่มสีแดงใต้ตัวเลขสรุป กดแล้วเปิดรายละเอียดเครื่องนั้น
+   เปิดแผงไหนก็จำไว้ในเบราว์เซอร์นี้ (localStorage อ่าน/เขียนไม่ได้ก็ยังใช้ได้ แค่ไม่จำ) */
+const PANELS = [
+  { id: "list",   sel: "#listCol",    t: "รายชื่อเครื่อง" },
+  { id: "flow",   sel: "#flowCard",   t: "ลำดับการไหลของงาน" },
+  { id: "detail", sel: "#detailCard", t: "รายละเอียดเครื่อง", needs: () => !!sel },
+  { id: "login",  sel: "#loginBar",   t: "เข้าสู่ระบบ",           needs: () => !ME },
+  { id: "off",    sel: "#offPanel",   t: "ยังไม่ได้วางตำแหน่ง",   needs: () => !$("#offPanel").hidden },
+  { id: "info",   sel: "#infoFoot",   t: "ที่มาของข้อมูล" },
+];
+let OPEN = {};
+try { OPEN = JSON.parse(localStorage.getItem("plantPanels") || "{}") || {}; } catch (_) { OPEN = {}; }
+const savePanels = () => { try { localStorage.setItem("plantPanels", JSON.stringify(OPEN)); } catch (_) {} };
+
+function drawPanelBar() {
+  PANELS.forEach((p) => { const el = $(p.sel); if (el) el.classList.toggle("open", !!OPEN[p.id]); });
+  const st = $(".stage"); if (st) st.classList.toggle("solo", !OPEN.list);
+  const down = MACHINES.filter((m) => state[m.id] === "stop");
+  $("#panelBar").innerHTML = '<div class="grow">' +
+    (down.length
+      ? '<b style="font-size:12px;color:var(--stop)">ต้องดูตอนนี้ · ' + down.length + " เครื่อง</b>" + down.map((m) => '<button type="button" class="apill" data-id="' + esc(m.id) + '">' + esc(m.n) + "</button>").join("")
+      : '<span class="aok">✓ ไม่มีเครื่องหยุดเสีย</span>') + "</div>" +
+    PANELS.filter((p) => !p.needs || p.needs()).map((p) =>
+      '<button type="button" class="pbtn" data-panel="' + p.id + '" aria-pressed="' + !!OPEN[p.id] + '">' + esc(p.t) + "</button>").join("");
+}
+function togglePanel(id) { OPEN[id] = !OPEN[id]; savePanels(); drawPanelBar(); if (id === "detail" && OPEN.detail) drawDetail(); }
+$("#panelBar").addEventListener("click", (e) => {
+  const a = e.target.closest("[data-id]"), t = e.target.closest("[data-panel]");
+  if (a) pick(a.dataset.id, true); else if (t) togglePanel(t.dataset.panel);
+});
+$("#dClose").addEventListener("click", () => { OPEN.detail = false; savePanels(); drawPanelBar(); });
+
 function pick(id, byUser) {
   sel = id;
+  if (byUser && id) { OPEN.detail = true; savePanels(); }      // กดเครื่อง = เปิดรายละเอียดของเครื่องนั้นให้เอง
   draw();
   /* มือถือ: รายละเอียดอยู่ใต้รายการ กดเครื่องแล้วต้องพาไปดูเลย ไม่งั้นไม่รู้ว่ากดติดหรือยัง */
   if (byUser && isPhone()) $("#detailCard").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 let camStarted = false;
 function draw() {
-  drawScene(); drawList(); drawTally(); drawStages(); drawDetail();
+  drawScene(); drawList(); drawTally(); drawStages(); drawDetail(); drawPanelBar();
   if (!camStarted && $("#scene svg")) { camStarted = true; phoneCam(); }
 }
 
@@ -1482,7 +1559,7 @@ async function load() {
   drawOffmap();
   $("#loginBar").hidden = !!ME;
   /* LAYOUT ว่างได้ (โรงงานใหม่ที่ยังไม่ได้วางผัง) — ต้องไม่ล้มทั้งหน้า */
-  if (!LAYOUT.some((m) => m.id === sel)) sel = LAYOUT.length ? LAYOUT[0].id : "";
+  if (!LAYOUT.some((m) => m.id === sel)) sel = "";      // ไม่เลือกเครื่องใดไว้ล่วงหน้า (เดิมเลือกเครื่องแรกในตาราง ทำให้มีวงเรืองแสงที่เครื่องที่ไม่มีใครสนใจ)
   draw();
 }
 

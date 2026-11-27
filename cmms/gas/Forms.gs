@@ -85,6 +85,7 @@ function formScanSheets_(sheets) {
 /** สร้างฟอร์มพารามิเตอร์ใบละเครื่องตามเช็คลิสต์ แล้วผูกคำตอบเข้าไฟล์ PARAM_SHEET_ID
     รันซ้ำได้ — เครื่องที่มีฟอร์มแล้ว (อยู่ในชีต ทะเบียนฟอร์ม) จะถูกข้าม */
 function makeParamForms() {
+  ownerOnly_();
   var cl = paramChecklist_();
   var names = Object.keys(cl);
   if (!names.length) throw new Error('ไม่มีข้อมูลในชีต "' + PARAM_SHEET_CHECK + '" — วาง checklist.csv ก่อน');
@@ -158,6 +159,7 @@ function makeParamForms() {
 /** เพิ่มคำถาม "ผู้ตรวจ" ให้ฟอร์มเช็คชีตที่มีอยู่แล้ว — ใบไหนมีแล้วข้าม
     หาฟอร์มจากชีตคำตอบเอง ไม่ต้องไปตามหา id ทีละใบ */
 function addInspectorToCheckForms() {
+  ownerOnly_();
   var done = [], skip = [];
   var scan = formScanSheets_(checkSS_().getSheets());
   var fail = scan.fail.slice();
@@ -208,6 +210,7 @@ function formEntryPairs_(url, titles) {
 /** รหัส entry.XXXX ของทุกฟอร์ม พร้อมชื่อข้อที่มันคู่กัน
     เอาไปทำลิงก์เติมชื่อช่างล่วงหน้า ?entry.123=ช่างชล แล้วแปะ QR ไว้ที่เครื่อง */
 function formEntryIds() {
+  ownerOnly_();
   var out = [];
   var dump = function (form, where) {
     var items = form.getItems(FormApp.ItemType.TEXT);

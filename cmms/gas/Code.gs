@@ -47,7 +47,8 @@ var HEADERS = [
   'ผู้รับซ่อมภายนอก', 'กำหนดรับคืน', 'เหตุผลที่ยกเลิก',
   'เครื่องหยุดเดิน', 'รหัสสาเหตุ', 'อะไหล่ที่ใช้',
   'รายการค่าใช้จ่าย',  // ต่อท้ายเสมอ — รัน upgradeSheet() เพื่อเติมให้ชีตที่มีอยู่แล้ว
-  'ชิ้นส่วนที่เสีย'    // "รหัสแผนภาพ#เลขที่ · ชื่อ" จากหน้าแผนภาพอะไหล่ ดู partRefStamp_
+  'ชิ้นส่วนที่เสีย',   // "รหัสแผนภาพ#เลขที่ · ชื่อ" จากหน้าแผนภาพอะไหล่ ดู partRefStamp_
+  'ใบต้นทาง'          // ใบอะไหล่ที่แยกออกจากใบซ่อมเครื่อง — จำไว้ว่ามาจากใบไหน (ดู apiPartOut)
 ];
 
 var AUDIT_HEADERS = ['เวลา', 'ผู้ใช้', 'การกระทำ', 'หมายเลขแจ้งซ่อม', 'ฟิลด์', 'ค่าเดิม', 'ค่าใหม่'];
@@ -59,7 +60,7 @@ var AUDIT_HEADERS = ['เวลา', 'ผู้ใช้', 'การกระ�
    ("ชล" / "ช่างชล" / "ชล+ตั้ม") ซึ่งเป็นปัญหาเดียวกับชื่อเครื่องจักรที่แตก 117 แบบ
    แก้ด้วยวิธีเดียวกัน: ชิปให้กดเลือกที่หน้าจอ + ตารางชื่อเดิมไว้กู้ข้อมูลเก่า */
 var USERS_HEAD = ['อีเมล', 'ชื่อ-นามสกุล', 'บทบาท', 'ใช้งาน', 'PIN', 'SALT',
-                  'FAILED', 'LOCKED', 'รูป', 'ชื่อเดิมที่เคยใช้', 'สถานีประจำ'];
+                  'FAILED', 'LOCKED', 'รูป', 'ชื่อเดิมที่เคยใช้', 'สถานีประจำ', 'สิทธิ์เสริม'];
 
 /* ═══ ช่างเทคนิคประจำสถานี ═══
    ของจริงไม่ได้แบ่งเป็น "ช่างคนนี้ดูเครื่องนี้" แต่แบ่งเป็นกลุ่มเครื่องตามสายงาน
@@ -122,7 +123,8 @@ var FIELD_MAP = {
   expect_back: 'กำหนดรับคืน',
   machine_down: 'เครื่องหยุดเดิน',
   cause_code: 'รหัสสาเหตุ',
-  cancel_reason: 'เหตุผลที่ยกเลิก'
+  cancel_reason: 'เหตุผลที่ยกเลิก',
+  related_id: 'ใบต้นทาง'
 };
 
 var DATE_FIELDS   = ['created_at', 'started_at', 'completed_at', 'verified_at', 'due_at', 'expect_back'];
@@ -134,7 +136,8 @@ var PUBLIC_FIELDS = [
   'status', 'status_legacy', 'priority', 'due_at', 'assignee',
   'created_at', 'started_at', 'completed_at', 'reporter',
   'department', 'verified_by', 'verified_at', 'verification_status', 'rejection_note',
-  'source', 'image_url', 'vendor', 'expect_back', 'cancel_reason', 'machine_down', 'cause_code'
+  'source', 'image_url', 'vendor', 'expect_back', 'cancel_reason', 'machine_down', 'cause_code',
+  'related_id'
 ];
 
 /* ฟิลด์ที่ Guest (ฝ่ายผลิต) เขียนได้ตอนตรวจรับงาน ISO เท่านั้น
@@ -155,6 +158,18 @@ var STATUS_OUT    = 'ส่งซ่อมภายนอก';
    เลือก "เปลี่ยนสถานะ" ไม่ใช่ "ลบแถว" เพราะ ISO ต้องตามรอยได้ว่าใบนี้เคยมีอยู่และใครสั่งยกเลิก
    กู้คืนได้ตลอดด้วยการเปลี่ยนสถานะกลับ ข้อมูลไม่เคยหายไปจากชีต */
 var STATUS_CANCEL = 'ยกเลิก';
+/* ใบอะไหล่ — เคสที่แยกออกจากใบซ่อมเครื่อง "โดยตั้งใจให้ไม่มีชื่อเครื่อง"
+
+   เคสจริงที่ทำให้ต้องมี: อะไหล่เสีย → ช่างเปลี่ยนของทดแทน → เครื่องเดินได้ใน 5 นาที
+   แต่ของที่ถอดออกต้องส่งร้านนอก ซึ่งใช้เวลาหลายสัปดาห์
+
+   ถ้าใช้ใบเดิม ใบนั้นต้องเปิดค้างรอของกลับมา แล้วตัวเลขอัตโนมัติเพี้ยนทั้งชุด —
+   เวลาหยุดเครื่องของใบนั้นยาวเป็นสัปดาห์ทั้งที่เครื่องเดินไปนานแล้ว
+
+   ใบใหม่จึงไม่มีชื่อเครื่อง: สถิติรายเครื่อง ซ่อมซ้ำ %Breakdown และ MTTR ของเครื่อง
+   ไม่นับมันอยู่แล้ว — แต่ยังอยู่ในรายการงานค้างและกระดิ่งเตือนกำหนดรับคืน
+   เพราะยังมีของต้องตามอยู่จริง (ตั้งชื่อให้ตรงกับ PART_WORK ใน app.html) */
+var WORK_PART = 'งานอะไหล่ (ส่งซ่อมภายนอก)';
 
 var MAX_IMAGE_BYTES = 6 * 1024 * 1024;   // 6MB — กันคนอัปรูปจากกล้องมือถือเต็มความละเอียด
 
@@ -347,9 +362,20 @@ function doGet(e) {
      ส่งทาง template เพราะหัวเมนูต้องโชว์ก่อนล็อกอิน (apiGetConfig ต้องมี token) */
   t.systemName = String(cfg_('ชื่อระบบ', 'EngineerHub'));
 
+  /* ธีมเทศกาล: สวิตช์ปิดทั้งระบบ + รหัสบังคับไว้ทดสอบ — ส่งทาง template เพราะต้องรู้ก่อนล็อกอิน · รหัสผ่านรูปแบบตายตัวเท่านั้น (ไม่ส่งค่าดิบเข้า template) */
+  t.keepDays = String(keepDays_());
+  t.festOn = String(cfg_('ธีมเทศกาล', 'ใช่')).trim() === 'ไม่' ? '' : '1';
+  t.festForce = /^[a-z]{2,12}$/.test(String(cfg_('ธีมเทศกาลทดสอบ', '')).trim()) ? String(cfg_('ธีมเทศกาลทดสอบ', '')).trim() : '';
+
+  /* โหมดทีวี: ?tv=1 · คีย์ลิงก์อ่านอย่างเดียวอยู่ใน ?k= (รูปแบบตายตัว ไม่ผ่านรูปแบบ = ทิ้ง ไม่ส่งค่าดิบเข้า template) */
+  var q = (e && e.parameter) || {};
+  t.tvFlag = String(q.tv || '') === '1' ? '1' : '';
+  t.tvKey = /^tv[0-9a-f]{32}$/.test(String(q.k || '')) ? String(q.k) : '';
+
   return t.evaluate()
     .setTitle(t.systemName + ' — ' + String(cfg_('ชื่อบริษัท', 'YOUR COMPANY')))
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    /* ทีวี: WebView ของทีวีที่ความหนาแน่นจอ 2 เห็นหน้าเว็บกว้างแค่ 960px ถ้าไม่บอก — ตั้งความกว้าง 1920 (ห้ามใส่ initial-scale เพราะมันล็อกซูมจนไม่พอดีจอ) เฉพาะ ?tv=1 หน้าเว็บคอม/มือถือไม่เปลี่ยน */
+    .addMetaTag('viewport', t.tvFlag === '1' ? 'width=1920' : 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
@@ -432,6 +458,10 @@ function isActive_(v) {
   return ['ไม่', 'no', 'n', 'false', '0', 'ปิด', 'ยกเลิก', 'inactive'].indexOf(s) === -1;
 }
 
+/** บทบาทจากชีต Users: ตัดช่องว่าง · ตัวใหญ่ · ว่าง = TECH — ใช้ที่เดียวกันทุกจุด (ล็อกอิน/สิทธิ์สด/รายชื่อทีม) */
+function roleOf_(v) { return String(v == null ? '' : v).trim().toUpperCase() || 'TECH'; }
+function knownRole_(r) { return r === 'TV' || Object.prototype.hasOwnProperty.call(RANK, r); }
+
 function makeSecret() {
   var s = Utilities.getUuid() + Utilities.getUuid();
   Logger.log(s);
@@ -448,7 +478,16 @@ function hmac_(msg) {
 /* token เดี๋ยวนี้เป็น base64(JSON).hmac ไม่ใช่ timestamp.hmac แบบเดิมแล้ว
    ถ้ายังเทียบ Number(parts[0]) จะได้ NaN ทุกครั้ง = หัวหน้าล็อกอินแล้วก็ยังเห็นข้อมูลแบบ public */
 function verify_(token) {
-  return !!userFromToken_(token);
+  var u = userFromToken_(token);
+  if (!u) return false;
+  if (String(u.email || '').indexOf(TV_PREFIX) === 0) return !!tvLinkLive_(String(u.email).slice(TV_PREFIX.length));   // ลิงก์ทีวี: เพิกถอนแล้วตัดทันที
+  var all = usersNow_();                      // อ่านชีตไม่ได้ = ไม่ล็อกทั้งโรงงานออก (ตามที่ requireAuth_ ทำ)
+  if (all) {
+    var now = all[String(u.email || '').trim().toLowerCase()];
+    if (!now || !now.active) return false;    // บัญชีถูกปิด/ลบแล้ว token เดิมต้องไม่เห็นข้อมูลเต็มอีก
+    if (u.fp && u.fp !== now.fp) return false; // เปลี่ยน/รีเซ็ต PIN แล้ว token ที่ค้างไว้หมดสิทธิ์
+  }
+  return true;
 }
 
 var CACHE_KEY_USERS = 'usersnow_v1';
@@ -473,9 +512,11 @@ function usersNow_() {
       if (!mail) return;
       map[mail] = {
         name: String(u['ชื่อ-นามสกุล'] || '').trim(),
-        role: String(u['บทบาท'] || 'TECH').toUpperCase(),
+        role: roleOf_(u['บทบาท']),
         station: String(u['สถานีประจำ'] || '').trim(),
-        active: isActive_(u['ใช้งาน'])
+        perms: String(u['สิทธิ์เสริม'] || '').trim(),
+        active: isActive_(u['ใช้งาน']),
+        fp: pinFp_(String(u['SALT'] || ''))      // ลายนิ้วมือของ salt (ไม่ใช่ salt/PIN) ไว้ตัด token ที่ค้างไว้เมื่อเปลี่ยน PIN
       };
     });
   } catch (e) { return null; }   // ชีตมีปัญหา — อย่าล็อกทั้งโรงงานออกจากระบบ
@@ -483,28 +524,204 @@ function usersNow_() {
   return map;
 }
 
+/* ═══════════ ลิงก์ทีวีแบบอ่านอย่างเดียว ═══════════
+   จอทีวีไม่มีคีย์บอร์ด จึงเข้าด้วยลิงก์ที่มีคีย์สุ่มแทนการพิมพ์ PIN:  <exec>?tv=1&k=tv<32 hex>
+   - คีย์เป็นเลขสุ่ม ไม่ใช่รหัสผ่านของใคร · ชีต "TV-ลิงก์" เก็บแค่แฮช SHA-256 (ดูคีย์เดิมย้อนหลังไม่ได้ ถ้าหายต้องสร้างใหม่)
+   - หมดอายุเอง (ค่าเริ่มต้น 90 วัน) และเพิกถอนได้ทันที (revokeTvLink หรือพิมพ์ "ใช่" ในช่อง เพิกถอน)
+   - ได้แค่บทบาท TV = ดูอย่างเดียว (requireAuth_ ปฏิเสธการเขียนทุกอย่าง) · session token อายุ 6 ชม. ต่ออายุเองจากคีย์ — เพิกถอนแล้ว token ที่ค้างก็ใช้ไม่ได้ในทุกคำสั่ง
+   สร้างและเพิกถอนทำจาก Apps Script editor เท่านั้น (ownerOnly_) — คีย์ตัวจริงแสดงครั้งเดียวใน Execution log */
+var SHEET_TVLINK = 'TV-ลิงก์';
+var TVLINK_HEAD = ['รหัส', 'ชื่อจอ', 'แฮชคีย์ (SHA-256)', 'สร้างเมื่อ', 'หมดอายุ', 'เพิกถอน', 'ใช้ล่าสุด'];
+var TV_SESSION_SEC = 6 * 3600;
+var TV_PREFIX = 'tv-link:';
+
+function tvHash_(key) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(key))
+    .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+
+/** อ้างอิงลิงก์ในตัวตนของ token: "รหัส:แฮช 8 ตัวแรก" — รหัสถูกใช้ซ้ำ/แถวถูกแทนด้วยคีย์ใหม่ token เก่าจึงใช้ไม่ได้ */
+function tvRefOf_(row) { return String(row['รหัส']) + ':' + String(row['แฮชคีย์ (SHA-256)']).slice(0, 8); }
+
+/** ลิงก์นี้ยังใช้ได้ไหม → {id,name} หรือ null (อ่านชีตสดทุกครั้ง เพิกถอนแล้วมีผลทันที)
+    เงื่อนไข: มีแถวเดียวที่รหัสตรง (รหัสซ้ำ = ปฏิเสธ ไม่เดา) · แฮชตรงกับที่ผูกใน token · ช่องเพิกถอนว่าง · หมดอายุเป็น yyyy-mm-dd ที่ยังไม่ถึง และไม่ไกลเกิน 400 วัน */
+function tvLinkLive_(ref) {
+  var parts = String(ref == null ? '' : ref).split(':'), id = parts[0], hp = parts[1] || '';
+  var rows = partsRead_(SHEET_TVLINK).filter(function (r) { return String(r['รหัส']) === id; });
+  if (rows.length !== 1) return null;
+  var row = rows[0];
+  if (!hp || String(row['แฮชคีย์ (SHA-256)']).slice(0, 8) !== hp) return null;
+  if (String(row['เพิกถอน'] == null ? '' : row['เพิกถอน']).trim() !== '') return null;
+  var e = row['หมดอายุ'], t;
+  if (Object.prototype.toString.call(e) === '[object Date]') t = e.getTime();
+  else { var s = String(e).trim(); t = /^20\d\d-\d\d-\d\d$/.test(s) ? Date.parse(s + 'T23:59:59+07:00') : NaN; }
+  if (isNaN(t) || t < Date.now() || t > Date.now() + 400 * 864e5) return null;    // อ่านไม่ออก/ปีพุทธ/ไกลเกินไป = ถือว่าใช้ไม่ได้ ไม่เดาให้ใช้ต่อ
+  return { id: id, ref: ref, name: String(row['ชื่อจอ'] || '').trim() };
+}
+
+/** เลขคอลัมน์จากแถวหัวจริงในชีต (ถ้ามีคนสลับ/แทรกคอลัมน์ ห้ามเขียนผิดช่องเงียบ ๆ) */
+function tvCol_(sh, name) {
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0], i = head.indexOf(name);
+  if (i < 0) throw new Error('ชีต ' + SHEET_TVLINK + ' ไม่มีคอลัมน์ "' + name + '" — ห้ามแก้แถวหัว');
+  return i + 1;
+}
+
+/** รันจาก editor: createTvLink("จอโรงงานชั้น 1", 90) — คีย์ตัวจริงอยู่ใน log ครั้งเดียว */
+function createTvLink(label, days) {
+  ownerOnly_();
+  var name = String(label == null ? '' : label).trim();
+  if (!name) throw new Error('ใส่ชื่อจอ เช่น createTvLink("จอโรงงานชั้น 1", 90)');
+  var d = days === undefined || days === '' ? 90 : Number(days);
+  if (!isFinite(d) || d < 1 || d > 365) throw new Error('อายุลิงก์ต้อง 1–365 วัน');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    partSheet_(SHEET_TVLINK, TVLINK_HEAD);
+    var sh = sheet_(SHEET_TVLINK), max = 0;
+    partsRead_(SHEET_TVLINK).forEach(function (r) { var m = /^L-(\d+)$/.exec(String(r['รหัส'])); if (m && +m[1] > max) max = +m[1]; });
+    var id = 'L-' + ('00' + (max + 1)).slice(-3);
+    var key = 'tv' + Utilities.getUuid().replace(/-/g, '');   // รหัสอาจถูกใช้ซ้ำเมื่อลบแถวท้ายสุด — token ผูกกับแฮชของคีย์ด้วย จึงไม่ปนกัน
+    var exp = Utilities.formatDate(new Date(Date.now() + Math.floor(d) * 864e5), 'Asia/Bangkok', 'yyyy-MM-dd');
+    var rg = sh.getRange(sh.getLastRow() + 1, 1, 1, TVLINK_HEAD.length);
+    rg.setNumberFormat('@');
+    rg.setValues([[id, name, tvHash_(key), new Date().toISOString(), exp, '', '']]);
+    SpreadsheetApp.flush();
+    writeAudit_('สร้างลิงก์ TV', id, [], 'เจ้าของระบบ');
+    var url = ScriptApp.getService().getUrl() + '?tv=1&k=' + key;
+    Logger.log('ลิงก์ ' + id + ' (' + name + ') หมดอายุ ' + exp + '\n' + url + '\n— แสดงครั้งเดียว: คัดลอกไปใส่ในแอปทีวีเดี๋ยวนี้ ระบบเก็บแค่แฮช ดูย้อนหลังไม่ได้');
+    return url;
+  } finally { lock.releaseLock(); }
+}
+
+/** รันจากปุ่ม "เรียกใช้" ใน editor ได้เลย (ปุ่มนั้นส่งค่าให้ฟังก์ชันไม่ได้ จึงมีตัวที่ไม่ต้องใส่ค่า) — เปลี่ยนชื่อจอ/อายุได้ที่สองค่าข้างล่าง
+    หรือเรียก createTvLink("ชื่อจอ", จำนวนวัน) เองจากฟังก์ชันอื่น */
+function makeTvLink() { return createTvLink('จอทีวีโรงงาน', 90); }
+
+/** ฉุกเฉิน: เพิกถอนลิงก์ทีวีที่ยังใช้ได้ทั้งหมดในครั้งเดียว (รันจากปุ่ม "เรียกใช้" ได้) */
+function revokeAllTvLinks() {
+  ownerOnly_();
+  var ids = [];
+  partsRead_(SHEET_TVLINK).forEach(function (r) { if (tvLinkLive_(tvRefOf_(r)) && ids.indexOf(String(r['รหัส'])) < 0) ids.push(String(r['รหัส'])); });
+  ids.forEach(function (id) { revokeTvLink(id); });
+  return ids.length ? 'เพิกถอน ' + ids.join(', ') + ' แล้ว' : 'ไม่มีลิงก์ที่ยังใช้ได้';
+}
+
+/** รันจาก editor: revokeTvLink("L-001") — มีผลทันที ทั้งคีย์และ token ที่ค้างอยู่ */
+function revokeTvLink(id) {
+  ownerOnly_();
+  var want = String(id == null ? '' : id).trim();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = sheet_(SHEET_TVLINK), last = sh.getLastRow(), col = tvCol_(sh, 'เพิกถอน');
+    var ids = last > 1 ? sh.getRange(2, 1, last - 1, 1).getValues() : [], n = 0;
+    for (var i = 0; i < ids.length; i++) {
+      if (String(ids[i][0]) !== want) continue;
+      sh.getRange(i + 2, col).setValue('ใช่ ' + new Date().toISOString());
+      n++;
+    }
+    if (!n) throw new Error('ไม่พบลิงก์ ' + want);
+    SpreadsheetApp.flush();
+    partsRead_(SHEET_TVLINK).forEach(function (r) {
+      if (String(r['รหัส']) === want && tvLinkLive_(tvRefOf_(r))) throw new Error('เพิกถอน ' + want + ' ไม่สำเร็จ (ยังใช้ได้อยู่) — ตรวจชีต ' + SHEET_TVLINK + ' แล้วพิมพ์ "ใช่" ในช่อง เพิกถอน เอง');
+    });
+    writeAudit_('เพิกถอนลิงก์ TV', want, [], 'เจ้าของระบบ');
+    return 'เพิกถอน ' + want + ' แล้ว' + (n > 1 ? ' (พบรหัสซ้ำ ' + n + ' แถว เพิกถอนทั้งหมด)' : '');
+  } finally { lock.releaseLock(); }
+}
+
+/** หน้าเว็บส่งคีย์จาก ?k= มาแลก session token (บทบาท TV) — ไม่ต้องพิมพ์อะไร · เรียกซ้ำได้เมื่อ token ใกล้หมด */
+function apiTvLogin(key) {
+  key = String(key == null ? '' : key).trim();
+  var bad = new Error('ลิงก์ TV ไม่ถูกต้อง ถูกเพิกถอน หรือหมดอายุ');
+  if (!/^tv[0-9a-f]{32}$/.test(key)) throw bad;
+  var h = tvHash_(key), found = partsRead_(SHEET_TVLINK).filter(function (r) { return safeEqual_(String(r['แฮชคีย์ (SHA-256)']), h); });
+  var live = found.length === 1 && tvLinkLive_(tvRefOf_(found[0]));       // แฮชซ้ำหลายแถว = ปฏิเสธ
+  if (!live) throw bad;                                                    // คีย์ยาว 122 บิต เดาไม่ได้ จึงไม่หน่วงเวลา (กันกินโควตา concurrent)
+  try {                                                                    // บันทึกเวลาใช้ล่าสุด ไม่เกินครั้งละ 30 นาที (หน้าทีวีรีโหลดทุก 5 นาที)
+    var cache = CacheService.getScriptCache(), ck = 'tvseen_' + live.id;
+    if (!cache.get(ck)) {
+      cache.put(ck, '1', 1800);
+      var sh = sheet_(SHEET_TVLINK), last = sh.getLastRow(), ids = sh.getRange(2, 1, last - 1, 1).getValues(), col = tvCol_(sh, 'ใช้ล่าสุด');
+      for (var i = 0; i < ids.length; i++) if (String(ids[i][0]) === live.id) { sh.getRange(i + 2, col).setValue(new Date().toISOString()); break; }
+    }
+  } catch (e) { /* บันทึกเวลาใช้ล่าสุดไม่ได้ ไม่กระทบการเข้าดู */ }
+  var user = { email: TV_PREFIX + live.ref, name: 'จอ TV · ' + live.name, role: 'TV' };
+  return { token: signUser_(user, TV_SESSION_SEC), user: user, expiresInHours: TV_SESSION_SEC / 3600 };
+}
+
+/* ใบงานสำหรับจอทีวี: ใบที่ปิดไปนานแล้ว (เกิน 40 วัน) หรือยกเลิก เหลือเฉพาะช่องที่หน้าสรุปรายเดือน/ชั่วโมงเครื่องหยุดใช้ — ทีวีไม่แสดงรายการพวกนั้นเลย
+   ตัดแล้วข้อมูลที่ส่งผ่านเน็ตเล็กลงมาก (ทีวี CPU/เน็ตช้า) ช่องที่เก็บต้องคงตรงกับที่ tvMonthStats/breakdownSpan ฝั่งหน้าเว็บอ่าน (มีเทสต์ล็อกไว้) */
+var TV_SLIM_KEEP = ['ticket_id', 'status', 'created_at', 'completed_at', 'started_at', 'repair_minutes', 'machine_name', 'machine_down', 'priority', 'due_at', 'cost'];
+function tvSlim_(rows) {
+  var cut = new Date(Date.now() - 40 * 864e5).toISOString();
+  return (rows || []).map(function (t) {
+    var old = t.status === STATUS_DONE && t.completed_at && String(t.completed_at) < cut;
+    if (!old && t.status !== STATUS_CANCEL) return t;
+    var o = {};
+    TV_SLIM_KEEP.forEach(function (k) { o[k] = t[k]; });
+    return o;
+  });
+}
+
+/** โพลล์ใบงานของจอทีวี (อ่านอย่างเดียว) */
+function apiTvTickets(token) {
+  requireAuth_(token, undefined, true);
+  var d = apiGetTickets(token, {});
+  d.tickets = tvSlim_(d.tickets);
+  return d;
+}
+
+/** เปิดจอทีวีด้วยลิงก์: แลกคีย์ + ทะเบียนเครื่อง + ใบงาน ในการเรียกเดียว
+    (เดิมหน้าเว็บเรียกต่อกัน 3 รอบ ทีวีช้าเสียเวลารอบละหลายวินาที) — สิทธิ์ตรวจเหมือน apiTvLogin ทุกอย่าง (คีย์ผิด/เพิกถอน/หมดอายุ = ปฏิเสธ) */
+function apiTvStart(key) {
+  var login = apiTvLogin(key);
+  return { token: login.token, user: login.user, expiresInHours: login.expiresInHours, config: apiGetConfig(login.token), tickets: apiTvTickets(login.token) };
+}
+
 /** ใช้แทนการเช็ค token ซ้ำ ๆ ทุกฟังก์ชัน */
 /**
  * @param {string} token
  * @param {string} [minRole] ต่ำสุดที่ยอมให้ผ่าน เช่น 'LEAD'
+ * @param {boolean} [readOnlyOk] true = ฟังก์ชันนี้ "อ่านอย่างเดียว" บัญชี TV เรียกได้
+ *   บัญชีบทบาท TV (จอทีวีในโรงงาน) ดูได้ทุกหน้าที่หัวหน้างานดูได้ แต่เขียนอะไรไม่ได้เลย
+ *   ปฏิเสธเป็นค่าเริ่มต้น: ฟังก์ชันที่ลืมใส่ true จะกัน TV ไว้เอง (ผลเสียแค่หน้านั้นไม่ขึ้นบนทีวี ไม่ใช่เขียนข้อมูลได้)
  * @return {{email:string,name:string,role:string,station:string}}
  */
-function requireAuth_(token, minRole) {
+function requireAuth_(token, minRole, readOnlyOk) {
   var u = userFromToken_(token);
   if (!u) throw new Error('ต้องเข้าสู่ระบบก่อน');
 
+  /* ตัวตนแบบลิงก์ทีวี: ไม่มีแถวใน Users — เช็คชีต TV-ลิงก์สดทุกครั้ง (เพิกถอน/หมดอายุแล้วใช้ไม่ได้) และเป็น TV เสมอไม่ว่า token อ้างอะไร */
+  var all = null;
+  if (String(u.email || '').indexOf(TV_PREFIX) === 0) {
+    var L = tvLinkLive_(String(u.email).slice(TV_PREFIX.length));
+    if (!L) throw new Error('ลิงก์ TV ถูกเพิกถอนหรือหมดอายุ — ติดต่อผู้ดูแลระบบ');
+    u.role = 'TV'; u.name = 'จอ TV · ' + L.name; u.station = ''; u.perms = '';
+  } else all = usersNow_();
   /* บทบาทที่ติดมากับ token คือของตอนที่ล็อกอิน ไม่ใช่ของตอนนี้ */
-  var all = usersNow_();
   if (all) {
     var now = all[String(u.email || '').trim().toLowerCase()];
     if (!now) throw new Error('ไม่พบบัญชีนี้ในระบบแล้ว — เข้าสู่ระบบใหม่');
     if (!now.active) throw new Error('บัญชีนี้ถูกปิดใช้งาน — ติดต่อผู้ดูแลระบบ');
+    if (u.fp && u.fp !== now.fp) throw new Error('PIN ของบัญชีนี้ถูกเปลี่ยนหรือรีเซ็ตแล้ว — เข้าสู่ระบบใหม่');
     u.role = now.role;
     u.station = now.station;
+    u.perms = now.perms;                 // สิทธิ์เสริม (R&D ฯลฯ) อ่านสดจากชีตทุกครั้ง ไม่ติดมากับ token
     if (now.name) u.name = now.name;
   }
 
-  if (minRole && (RANK[u.role] || 0) < (RANK[minRole] || 0)) {
+  if (!knownRole_(u.role)) throw new Error('บทบาทของบัญชีนี้ไม่ถูกต้อง — แจ้งผู้ดูแลระบบให้แก้ช่อง "บทบาท" ในชีต Users');
+  if (u.role === 'TV') {
+    if (!readOnlyOk) throw new Error('บัญชี TV ดูข้อมูลได้อย่างเดียว');
+    if (minRole && (RANK[minRole] || 0) > RANK.LEAD) throw new Error('บัญชี TV ไม่มีสิทธิ์ดูหน้านี้');   // งานผู้ดูแลระบบ (ADMIN) ไม่เปิดให้ TV
+    return u;
+  }
+  var dcc = isDcc_(u);
+  if (dcc && !readOnlyOk) throw new Error('บัญชี DCC ดูข้อมูลได้อย่างเดียว');   // เขียน/เข้า R&D/งานวิศวกรไม่ได้ ไม่ว่าบทบาทในชีตจะเป็นอะไร
+  /* DCC ดูหน้าที่หัวหน้างานดูได้ (Dashboard · KPI · ภาระงาน) แบบเดียวกับ TV — เฉพาะฟังก์ชันที่ประกาศอ่านอย่างเดียว · งานผู้ดูแลระบบไม่เปิด */
+  var dccView = dcc && readOnlyOk && (RANK[minRole] || 0) <= RANK.LEAD;
+  if (minRole && !dccView && (RANK[u.role] || 0) < (RANK[minRole] || 0)) {
     throw new Error('บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้ (ต้องเป็นหัวหน้างานขึ้นไป)');
   }
   return u;
@@ -612,7 +829,50 @@ function deFormula_(v) {
 
 /* ─────────── ติดตั้ง ─────────── */
 
+/** ค่าเริ่มต้นของชีต "ตั้งค่า" — setup() ใช้สร้างชีตใหม่ หน้าตั้งค่าระบบใช้เติมแถวที่ชีตเดิมยังไม่มี */
+var CFG_HEAD = ['ชื่อค่า', 'ค่า', 'คำอธิบาย'];
+function configDefaults_() {
+  return [
+    ['น้ำหนัก First-Time Fix', 25, 'คะแนนผลงานช่าง — ซ่อมผ่านตรวจรับตั้งแต่ครั้งแรก'],
+    ['น้ำหนัก ปิดทันกำหนด',  20, 'คะแนนผลงานช่าง — ไม่รวมใบที่รอของจากข้างนอก'],
+    ['น้ำหนัก วินัยการบันทึก', 20, 'คะแนนผลงานช่าง — ลงเวลาซ่อมและสิ่งที่ทำครบ'],
+    ['น้ำหนัก ไม่ซ่อมซ้ำ',    20, 'คะแนนผลงานช่าง — ซ่อมแล้วเครื่องไม่กลับมาเสียอีก'],
+    ['น้ำหนัก PM ตามแผน',    15, 'คะแนนผลงานช่าง — ทำ PM ที่ได้รับมอบหมายครบ · รวมทุกตัวไม่จำเป็นต้องเป็น 100'],
+    ['อีเมลช่าง',        '', 'ผู้รับแจ้งเตือนเมื่อมีใบแจ้งซ่อมใหม่ (คั่นหลายคนด้วย ,)'],
+    ['อีเมลหัวหน้า',      '', 'ผู้รับสรุปงานค้างประจำวัน'],
+    ['ชั่วโมงก่อนเตือนช่าง', 24, 'งานค้างเกินกี่ชั่วโมงถึงส่งอีเมลเตือนช่างที่รับผิดชอบ'],
+    ['เท่าของ SLA ก่อนแจ้งหัวหน้า', 2, 'เลยกำหนดมาอีกกี่เท่าของเวลาที่ให้ไว้ ถึงส่งเมลยกระดับถึงหัวหน้า'],
+    ['ทำงานวันเสาร์',    'ไม่', 'ใส่ "ใช่" ถ้าโรงงานทำงานวันเสาร์ — ปฏิทินจะไม่ถือว่าเป็นวันหยุด'],
+    ['รอบต่ำสุดที่กางลงปฏิทิน', 7, 'งานที่รอบสั้นกว่านี้ไม่กางลงปฏิทิน PM — ใช้เช็คชีตประจำวันแทน'],
+    ['SLA วิกฤต',        4,   'ต้องปิดงานภายในกี่ชั่วโมง (เครื่องหยุดผลิต)'],
+    ['SLA ด่วน',         24,  'ต้องปิดงานภายในกี่ชั่วโมง'],
+    ['SLA ปกติ',         72,  'ต้องปิดงานภายในกี่ชั่วโมง'],
+    ['SLA ไม่เร่งด่วน',   168, 'ต้องปิดงานภายในกี่ชั่วโมง'],
+    ['เปิดแจ้งเตือน',     'ใช่', 'ใส่ "ไม่" เพื่อปิดอีเมลทั้งหมด'],
+    ['วันค้างล็อกอิน',    14, 'ผู้ใช้ติ๊ก "ค้างล็อกอิน" ตอนเข้าสู่ระบบ → อยู่ได้กี่วันบนเครื่องนั้น (0 = ปิดฟีเจอร์ · ไม่เกิน 90) · ปิดบัญชี/ลดบทบาทมีผลทันที และรีเซ็ต PIN ทำให้ที่ค้างไว้หลุดทุกเครื่อง'],
+    ['ธีมเทศกาล',        'ใช่', 'ใส่ "ไม่" เพื่อปิดธีมเทศกาลทั้งระบบ (เปลี่ยนแล้วมีผลเมื่อเปิดหน้าเว็บใหม่) — ธีมตามจันทรคติ (วันพระใหญ่ ลอยกระทง) มีตารางถึงปี 2027 · ตรุษจีนถึงปี 2030'],
+    ['ธีมเทศกาลทดสอบ',   '',    'เลือกธีมเพื่อบังคับไว้ทดสอบ (เปิดหน้าเว็บใหม่เพื่อดู) — เลือก "ตามวันจริง" เพื่อกลับสู่ปกติ'],
+    ['เปิดแจ้งเตือน LINE', 'ไม่', 'ใส่ "ใช่" เพื่อส่งใบวิกฤต/ด่วนเข้ากลุ่ม LINE — ต้องตั้ง LINE_TOKEN และ LINE_TO ใน Script properties ก่อน'],
+    ['เปิด Audit Log',   'ใช่', 'ใส่ "ไม่" เพื่อหยุดบันทึกประวัติการแก้ไข'],
+    ['ชื่อระบบ',          'EngineerHub',   'ชื่อที่โชว์บนหัวเมนู แท็บเบราว์เซอร์ และอีเมลแจ้งเตือน'],
+    ['เวลาเริ่มกะเช้า',   '07:30', 'พิมพ์เป็นข้อความ HH:mm — กะเช้า 07:30-19:30 รวมโอที'],
+    ['เวลาเริ่มกะดึก',    '19:30', 'พิมพ์เป็นข้อความ HH:mm — กะดึก 19:30-07:30 รวมโอที (ข้ามเที่ยงคืน)'],
+    ['เป้าเช็คก่อนเดินเครื่อง (นาที)', 30, 'ต้องเช็คเครื่อง+ลงพารามิเตอร์ให้เสร็จภายในกี่นาทีนับจากเริ่มกะ'],
+    ['ชื่อบริษัท',        'YOUR COMPANY', 'ใช้บนหัวเอกสาร PDF'],
+    ['สิทธิ์รูปภาพ',      'ทุกคนที่มีลิงก์', 'ใส่ "เฉพาะในองค์กร" ถ้าไม่ต้องการให้รูปเปิดสาธารณะ'],
+    ['คอลัมน์เครื่องจักร', 'เครื่องจักร', 'ชื่อคอลัมน์ในชีต Daily Check ที่เก็บชื่อเครื่อง'],
+    ['คอลัมน์ผู้ตรวจ',    'ผู้ตรวจ',     'ชื่อคอลัมน์ผู้ตรวจในชีต Daily Check'],
+    ['คอลัมน์ผลการตรวจ',  'ผลการตรวจ',   'ชื่อคอลัมน์ผลการตรวจในชีต Daily Check'],
+    ['คำว่าผิดปกติ',      'ผิดปกติ',     'ถ้าผลการตรวจมีคำนี้ ถือว่าเครื่องมีปัญหา'],
+    ['ลิงก์ฟอร์มเช็คชีต',  '',            'ลิงก์ Google Form สำหรับให้ช่างกรอกเช็คชีตประจำวัน'],
+    ['ลิงก์ฟอร์มพารามิเตอร์', '',        'URL เว็บแอปของระบบบันทึกพารามิเตอร์ - ปุ่ม "บันทึกค่ารอบนี้" พาไปที่นั่น'],
+    ['QR เลี้ยงเบียร์ช่าง', '',           'พร้อมเพย์กองกลางช่าง — ใส่เบอร์โทร 10 หลัก / เลขบัตรประชาชน 13 หลัก แล้วระบบสร้าง QR ให้เอง (หรือใส่รูป QR เป็น id ไฟล์ใน Drive / ลิงก์แชร์ / URL ก็ได้)'],
+    ['ที่อยู่ Bitcoin เลี้ยงเบียร์', '',  'ที่อยู่ BTC ของกองกลางช่าง — ระบบสร้าง QR ให้เอง เว้นว่าง = ไม่โชว์']
+  ];
+}
+
 function setup() {
+  ownerOnly_();
   var ss = ss_();
 
   function ensure_(name, headers, rows) {
@@ -638,6 +898,7 @@ function setup() {
   partSheet_(SHEET_MANUAL, MANUAL_HEAD);
   partSheet_(SHEET_MANLINK, MANLINK_HEAD);
   partSheet_(SHEET_TNOTE, TNOTE_HEAD);
+  partSheet_(SHEET_KPINOTE, KPINOTE_HEAD);
 
   // ทะเบียนจริงจากเอกสาร FM-MT-01/Rev.03 — รหัสเครื่องมีอาคารอยู่ในตัว (SM-B4-EX-03)
   ensure_(SHEET_MACHINES,
@@ -716,39 +977,7 @@ function setup() {
      ['', 'ช่างโฟร์', 'TECH', 'ใช่', '', '', '', '', '', 'โฟร์', 'ช่าง Cut Slot'],
      ['', 'หัวหน้าช่าง', 'LEAD', 'ใช่', '', '', '', '', '', '', '']]);
 
-  ensure_(SHEET_CONFIG, ['ชื่อค่า', 'ค่า', 'คำอธิบาย'], [
-    ['น้ำหนัก First-Time Fix', 25, 'คะแนนผลงานช่าง — ซ่อมผ่านตรวจรับตั้งแต่ครั้งแรก'],
-    ['น้ำหนัก ปิดทันกำหนด',  20, 'คะแนนผลงานช่าง — ไม่รวมใบที่รอของจากข้างนอก'],
-    ['น้ำหนัก วินัยการบันทึก', 20, 'คะแนนผลงานช่าง — ลงเวลาซ่อมและสิ่งที่ทำครบ'],
-    ['น้ำหนัก ไม่ซ่อมซ้ำ',    20, 'คะแนนผลงานช่าง — ซ่อมแล้วเครื่องไม่กลับมาเสียอีก'],
-    ['น้ำหนัก PM ตามแผน',    15, 'คะแนนผลงานช่าง — ทำ PM ที่ได้รับมอบหมายครบ · รวมทุกตัวไม่จำเป็นต้องเป็น 100'],
-    ['อีเมลช่าง',        '', 'ผู้รับแจ้งเตือนเมื่อมีใบแจ้งซ่อมใหม่ (คั่นหลายคนด้วย ,)'],
-    ['อีเมลหัวหน้า',      '', 'ผู้รับสรุปงานค้างประจำวัน'],
-    ['ชั่วโมงก่อนเตือนช่าง', 24, 'งานค้างเกินกี่ชั่วโมงถึงส่งอีเมลเตือนช่างที่รับผิดชอบ'],
-    ['เท่าของ SLA ก่อนแจ้งหัวหน้า', 2, 'เลยกำหนดมาอีกกี่เท่าของเวลาที่ให้ไว้ ถึงส่งเมลยกระดับถึงหัวหน้า'],
-    ['ทำงานวันเสาร์',    'ไม่', 'ใส่ "ใช่" ถ้าโรงงานทำงานวันเสาร์ — ปฏิทินจะไม่ถือว่าเป็นวันหยุด'],
-    ['รอบต่ำสุดที่กางลงปฏิทิน', 7, 'งานที่รอบสั้นกว่านี้ไม่กางลงปฏิทิน PM — ใช้เช็คชีตประจำวันแทน'],
-    ['SLA วิกฤต',        4,   'ต้องปิดงานภายในกี่ชั่วโมง (เครื่องหยุดผลิต)'],
-    ['SLA ด่วน',         24,  'ต้องปิดงานภายในกี่ชั่วโมง'],
-    ['SLA ปกติ',         72,  'ต้องปิดงานภายในกี่ชั่วโมง'],
-    ['SLA ไม่เร่งด่วน',   168, 'ต้องปิดงานภายในกี่ชั่วโมง'],
-    ['เปิดแจ้งเตือน',     'ใช่', 'ใส่ "ไม่" เพื่อปิดอีเมลทั้งหมด'],
-    ['เปิด Audit Log',   'ใช่', 'ใส่ "ไม่" เพื่อหยุดบันทึกประวัติการแก้ไข'],
-    ['ชื่อระบบ',          'EngineerHub',   'ชื่อที่โชว์บนหัวเมนู แท็บเบราว์เซอร์ และอีเมลแจ้งเตือน'],
-    ['เวลาเริ่มกะเช้า',   '07:30', 'พิมพ์เป็นข้อความ HH:mm — กะเช้า 07:30-19:30 รวมโอที'],
-    ['เวลาเริ่มกะดึก',    '19:30', 'พิมพ์เป็นข้อความ HH:mm — กะดึก 19:30-07:30 รวมโอที (ข้ามเที่ยงคืน)'],
-    ['เป้าเช็คก่อนเดินเครื่อง (นาที)', 30, 'ต้องเช็คเครื่อง+ลงพารามิเตอร์ให้เสร็จภายในกี่นาทีนับจากเริ่มกะ'],
-    ['ชื่อบริษัท',        'YOUR COMPANY', 'ใช้บนหัวเอกสาร PDF'],
-    ['สิทธิ์รูปภาพ',      'ทุกคนที่มีลิงก์', 'ใส่ "เฉพาะในองค์กร" ถ้าไม่ต้องการให้รูปเปิดสาธารณะ'],
-    ['คอลัมน์เครื่องจักร', 'เครื่องจักร', 'ชื่อคอลัมน์ในชีต Daily Check ที่เก็บชื่อเครื่อง'],
-    ['คอลัมน์ผู้ตรวจ',    'ผู้ตรวจ',     'ชื่อคอลัมน์ผู้ตรวจในชีต Daily Check'],
-    ['คอลัมน์ผลการตรวจ',  'ผลการตรวจ',   'ชื่อคอลัมน์ผลการตรวจในชีต Daily Check'],
-    ['คำว่าผิดปกติ',      'ผิดปกติ',     'ถ้าผลการตรวจมีคำนี้ ถือว่าเครื่องมีปัญหา'],
-    ['ลิงก์ฟอร์มเช็คชีต',  '',            'ลิงก์ Google Form สำหรับให้ช่างกรอกเช็คชีตประจำวัน'],
-    ['ลิงก์ฟอร์มพารามิเตอร์', '',        'URL เว็บแอปของระบบบันทึกพารามิเตอร์ - ปุ่ม "บันทึกค่ารอบนี้" พาไปที่นั่น'],
-    ['QR เลี้ยงเบียร์ช่าง', '',           'พร้อมเพย์กองกลางช่าง — ใส่เบอร์โทร 10 หลัก / เลขบัตรประชาชน 13 หลัก แล้วระบบสร้าง QR ให้เอง (หรือใส่รูป QR เป็น id ไฟล์ใน Drive / ลิงก์แชร์ / URL ก็ได้)'],
-    ['ที่อยู่ Bitcoin เลี้ยงเบียร์', '',  'ที่อยู่ BTC ของกองกลางช่าง — ระบบสร้าง QR ให้เอง เว้นว่าง = ไม่โชว์']
-  ]);
+  ensure_(SHEET_CONFIG, CFG_HEAD, configDefaults_());
 
   cfgCache_ = null;
 
@@ -803,6 +1032,7 @@ function addMissingCols_(name, headers) {
 /* เดิมดูแลแค่ Sheet1 — พอ "ตาราง PM" กับ "แผน PM" มีคอลัมน์ใหม่ด้วย
    คนที่รัน upgradeSheet() แล้วเห็นว่า "คอลัมน์ครบแล้ว" จะเข้าใจผิดว่าอัปเกรดครบทั้งไฟล์ */
 function upgradeSheet() {
+  ownerOnly_();
   var out = [
     addMissingCols_(SHEET_MAIN, HEADERS),
     addMissingCols_(SHEET_PMCAL, PMCAL_HEAD),
@@ -815,7 +1045,8 @@ function upgradeSheet() {
     partSheet_(SHEET_PARTS, PARTS_HEAD),
     partSheet_(SHEET_MANUAL, MANUAL_HEAD),
     partSheet_(SHEET_MANLINK, MANLINK_HEAD),
-    partSheet_(SHEET_TNOTE, TNOTE_HEAD)
+    partSheet_(SHEET_TNOTE, TNOTE_HEAD),
+    partSheet_(SHEET_KPINOTE, KPINOTE_HEAD)
   ];
   SpreadsheetApp.flush();
   clearCache();
@@ -825,6 +1056,7 @@ function upgradeSheet() {
 }
 
 function setupTriggers() {
+  ownerOnly_();
   ScriptApp.getProjectTriggers().forEach(function (t) {
     // generatePMTickets ถูกถอดออกแล้ว แต่ต้องอยู่ในรายการนี้เพื่อลบ trigger เก่าที่ยังชี้ไปหามัน
     if (['dailyDigest', 'generatePMTickets', 'nudgeAssignees', 'extendPmSchedule']
@@ -928,6 +1160,7 @@ var LUNAR_HOLIDAYS = ['วันมาฆบูชา', 'วันวิสา�
  * @param {number} year ปี ค.ศ. เช่น 2026 (ไม่ใส่ = ปีปัจจุบัน)
  */
 function seedHolidays(year) {
+  ownerOnly_();
   var y = Number(year) || new Date().getFullYear();
   var sh = holidaySheet_();
   var have = {};
@@ -965,6 +1198,7 @@ function seedHolidays(year) {
  * @param {number} year ปี ค.ศ.
  */
 function importHolidaysFromGoogle(year) {
+  ownerOnly_();
   var y = Number(year) || new Date().getFullYear();
   var cal;
   try { cal = CalendarApp.getCalendarById('th.th#holiday@group.v.calendar.google.com'); }
@@ -1137,7 +1371,7 @@ function clearCache() {
   try {
     CacheService.getScriptCache().removeAll(
     [CACHE_KEY_CONFIG, CACHE_KEY_HOLIDAY, CACHE_KEY_CHKFORM, CACHE_KEY_USERS]);
-    holidayCache_ = machinesCache_ = aliasMapCache_ = teamCache_ = techAliasCache_ = null;
+    holidayCache_ = machinesCache_ = aliasMapCache_ = teamCache_ = techAliasCache_ = machineLinksCache_ = null;
     Logger.log('ล้างแคชแล้ว — เปิดหน้าเว็บใหม่จะเห็นข้อมูลล่าสุดทันที');
     return 'ล้างแคชแล้ว';
   } catch (e) {
@@ -1158,12 +1392,46 @@ function machines_() {
           group: String(m['ประเภท'] || 'อื่นๆ'), location: String(m['อาคาร'] || ''),
           detail: String(m['ยี่ห้อ/รุ่น'] || ''), provider: String(m['ผู้ให้บริการ'] || ''),
           owner: String(m['ผู้ดูแล'] || ''),
+          scope: machineScopeOf_(m[MACHINE_SCOPE_COL]),
           aliases: String(m['ชื่อเดิมที่เคยใช้'] || '').split(',')
                      .map(function (x) { return x.trim(); }).filter(String)
         };
       });
   } catch (e) { machinesCache_ = []; }   // ยังไม่ได้รัน setup()
   return machinesCache_;
+}
+
+/** ลิงก์ฟอร์มรายเครื่อง (ตั้งที่ ตั้งค่าระบบ › ทะเบียนเครื่องจักร) — { ชื่อเครื่อง(ตัวเล็ก): {check, param} }
+    แยกจาก machines_() ตั้งใจ: machines_() ถูกส่งให้ผู้แจ้งซ่อมที่ไม่ล็อกอินด้วย ลิงก์ฟอร์มเช็คชีต/พารามิเตอร์ต้องไปกับคำตอบที่ต้องมี token เท่านั้น */
+var MACHINE_LINK_COLS = ['ลิงก์ฟอร์มเช็คชีต', 'ลิงก์ฟอร์มพารามิเตอร์'];
+/** ขอบเขตงานซ่อมบำรุง: Utility = ระบบสนับสนุน/พลังงานที่ส่งไปเลี้ยงเครื่องผลิต (ปั๊มลม คูลลิ่งทาวเวอร์ เจนเนอเรเตอร์)
+    Facility = อาคารสถานที่/สิ่งอำนวยความสะดวก (อาคาร ไฟส่องสว่าง พัดลมระบายอากาศ เครน) · ว่าง = เครื่องผลิต แยกหลัก/รองตามช่อง ประเภท
+    ไม่ใช่ข้อมูลลับ จึงอยู่ใน machines_() ได้ ต่างจากลิงก์ฟอร์ม */
+var MACHINE_SCOPE_COL = 'ขอบเขตงาน';
+/** ชื่อคนที่รับผิดชอบเครื่อง (ต่างจาก "ผู้ดูแล" ที่เป็นสถานีช่าง เช่น EXT/UV) — เห็นเฉพาะหน้าทะเบียนของแอดมิน
+    ไม่ใส่ใน machines_() เพราะ machines_() ถูกส่งให้ผู้แจ้งซ่อมที่ไม่ล็อกอินด้วย ไม่ควรเปิดชื่อพนักงานให้คนนอกเห็น */
+var MACHINE_RESP_COL = 'ผู้รับผิดชอบเครื่อง';
+var MACHINE_SCOPES = ['Utility', 'Facility'];
+/** ค่าในชีต -> 'Utility' | 'Facility' | '' (ตัวพิมพ์/ช่องว่างไม่สำคัญ · ค่าแปลก ๆ ถือว่าว่าง ไม่โยน error ตอนอ่าน) */
+function machineScopeOf_(v) {
+  var t = String(v == null ? '' : v).trim().toLowerCase();
+  for (var i = 0; i < MACHINE_SCOPES.length; i++) if (MACHINE_SCOPES[i].toLowerCase() === t) return MACHINE_SCOPES[i];
+  return '';
+}
+var machineLinksCache_ = null;
+function machineLinks_() {
+  if (machineLinksCache_) return machineLinksCache_;
+  var out = {};
+  function ok(v) { v = String(v == null ? '' : v).trim(); return /^https:\/\/\S+$/.test(v) ? v : ''; }   // ลิงก์ที่ไม่ใช่ https ที่ติดมากับชีตไม่ถูกส่งออก
+  try {
+    readSheet_(SHEET_MACHINES).forEach(function (m) {
+      var n = String(m['ชื่อเครื่องจักร'] || '').trim();
+      if (!n || !isActive_(m['ใช้งาน'])) return;
+      var c = ok(m[MACHINE_LINK_COLS[0]]), p = ok(m[MACHINE_LINK_COLS[1]]);
+      if (c || p) out[n.toLowerCase()] = { check: c, param: p };
+    });
+  } catch (e) { out = {}; }
+  return (machineLinksCache_ = out);
 }
 
 /** ชื่อเก่า -> ชื่อมาตรฐาน เพื่อให้สถิติรายเครื่องไม่แตกเป็นหลายชื่อ */
@@ -1200,11 +1468,11 @@ function team_() {
   if (teamCache_) return teamCache_;
   try {
     teamCache_ = readSheet_(SHEET_USERS)
-      .filter(function (u) { return u['ชื่อ-นามสกุล'] && isActive_(u['ใช้งาน']); })
+      .filter(function (u) { return u['ชื่อ-นามสกุล'] && isActive_(u['ใช้งาน']) && roleOf_(u['บทบาท']) !== 'TV'; })
       .map(function (u) {
         return {
           name: String(u['ชื่อ-นามสกุล']).trim(),
-          role: String(u['บทบาท'] || 'TECH').toUpperCase(),
+          role: roleOf_(u['บทบาท']),
           email: String(u['อีเมล'] || '').trim(),
           station: String(u['สถานีประจำ'] || '').trim(),
           aliases: String(u['ชื่อเดิมที่เคยใช้'] || '').split(',')
@@ -1475,7 +1743,10 @@ function apiCreateTicket(payload) {
       verified_by: '', verified_at: '', verification_status: '', rejection_note: '',
       reject_count: 0, source: String(payload.source || 'แจ้งซ่อม'),
       image_url: '', machine_down: down,
-      part_ref: partRefStamp_(payload.part_ref)
+      part_ref: partRefStamp_(payload.part_ref),
+      /* ช่องนี้ปกติว่าง — มีค่าเฉพาะใบอะไหล่ที่ระบบเปิดเองจาก apiPartOut
+         ตรวจว่ามีใบต้นทางจริงอยู่ด้วย ไม่ใช่ปล่อยให้เขียนเลขอะไรก็ได้ลงชีต */
+      related_id: String(payload.related_id || '').trim().slice(0, 40)
     };
 
     /* รูปแนบพังต้องไม่ทำให้ใบแจ้งซ่อมหายไปทั้งใบ
@@ -1517,6 +1788,94 @@ function apiCreateTicket(payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ─────────── แยกเคสอะไหล่ที่ต้องส่งซ่อมภายนอก ───────────
+   เรียกจากปุ่มในใบซ่อมเครื่อง หลังเครื่องซ่อมเสร็จแล้ว
+
+   ใบซ่อมเครื่อง "ไม่ถูกแตะเลย" — มันจบที่ตอนช่างกดซ่อมเสร็จอยู่แล้ว (completed_at)
+   ที่ทำคือเปิดใบที่สองสำหรับตามของ ซึ่งเป็นคนละงาน คนละความหมายกับ "เครื่องเสีย"
+
+   แยกเป็นสองใบแทนการเพิ่มสถานะใหม่ เพราะคำถามของสองใบนี้ต่างกันจริง ๆ:
+     ใบเครื่อง — เครื่องหยุดนานแค่ไหน (ต้องจบตอนเครื่องเดิน)
+     ใบอะไหล่ — ของอยู่ที่ไหน กำหนดคืนเมื่อไร (จบตอนของกลับมา)
+   ยัดรวมใบเดียวแล้วตอบได้ทีละคำถามเท่านั้น อีกคำถามจะกลายเป็นข้อมูลเท็จ */
+function apiPartOut(token, p) {
+  var user = requireAuth_(token);
+  p = p || {};
+
+  var from   = String(p.from || '').trim();
+  var part   = String(p.part || '').trim();
+  var vendor = String(p.vendor || '').trim();
+  var note   = String(p.note || '').trim();
+  var back   = toDate_(p.expectBack);
+
+  if (!from)   throw new Error('ต้องระบุใบซ่อมต้นทาง');
+  if (!part)   throw new Error('ต้องระบุชื่ออะไหล่ที่ส่งซ่อม');
+  if (!vendor) throw new Error('ต้องระบุผู้รับซ่อมภายนอก — ไม่งั้นไม่มีใครรู้ว่าของอยู่ที่ไหน');
+  if (!back)   throw new Error('ต้องระบุกำหนดรับคืน — ไม่มีกำหนดก็ไม่มีใครตามของ');
+
+  /* คอลัมน์ "ใบต้นทาง" อยู่ท้ายตาราง เติมหัวให้เองถ้าชีตยังไม่มี
+     ไม่งั้นค่าใบต้นทางจะถูกเมินตอนเขียนแถว แล้วใบใหม่จะจำใบเดิมไม่ได้เลย
+     (appendTicket_ เขียนตามหัวของชีตจริง ไม่ใช่ตาม HEADERS) */
+  addMissingCols_(SHEET_MAIN, HEADERS);
+
+  var all = rowsToObjects_();
+  var src = null;
+  all.forEach(function (t) { if (String(t.ticket_id) === from) src = t; });
+  if (!src) throw new Error('ไม่พบใบแจ้งซ่อม ' + from);
+  if (String(src.status || '').trim() === STATUS_CANCEL) {
+    throw new Error('ใบ ' + from + ' ถูกยกเลิกไปแล้ว');
+  }
+
+  /* เครื่องต้องซ่อมเสร็จก่อน — นี่คือหัวใจของเรื่องนี้
+     ถ้าแยกก่อน ใบเครื่องยังค้างและเวลาหยุดเครื่องก็ยังไม่ถูกบันทึกอยู่ดี
+     ข้อความจึงบอกทางที่ต้องทำต่อ ไม่ใช่แค่ปฏิเสธ */
+  if (!src.completed_at) {
+    throw new Error('ใบ ' + from + ' ยังไม่ได้กด "ซ่อมเสร็จ" — กดซ่อมเสร็จให้เครื่องก่อน แล้วจึงแยกเคสอะไหล่');
+  }
+
+  /* หนึ่งใบเครื่อง = หนึ่งใบอะไหล่ อะไหล่หลายชิ้นให้ใส่รวมในใบเดียว
+     ถ้าแยกหลายใบต่อใบเดียว ยอดค่าซ่อมภายนอกจะถูกนับซ้ำในรายงาน */
+  var dup = null;
+  all.forEach(function (t) {
+    if (!dup && String(t.related_id || '').trim() === from) dup = t;
+  });
+  if (dup) throw new Error('ใบ ' + from + ' แยกเคสอะไหล่ไปแล้วที่ใบ ' + dup.ticket_id);
+
+  var machine = String(src.machine_name || '').trim();
+  var res = apiCreateTicket({
+    department: String(src.department || 'ฝ่ายซ่อมบำรุง'),
+    reporter: user.name,
+    work_type: WORK_PART,
+    machine_name: '',                      // ตั้งใจ (ดู WORK_PART) — ไม่ให้สถิติเครื่องขยับ
+    machine_down: '',
+    description: 'อะไหล่ที่เปลี่ยนออกจากใบ ' + from +
+                 (machine ? ' (' + machine + ')' : '') + ': ' + part +
+                 (note ? ' — ' + note : ''),
+    cause: 'อะไหล่ชำรุด — ส่งซ่อมภายนอก',
+    action_needed: 'ต้องการเรียกช่างซ่อมบำรุง',
+    priority: 'ไม่เร่งด่วน',
+    assignee: user.name,
+    related_id: from,
+    source: 'แยกเคสอะไหล่'
+  });
+
+  /* ตั้งเป็น "ส่งซ่อมภายนอก" ผ่านทางเดิม ไม่เขียนชีตเอง
+     เพื่อให้ได้ทั้งการตรวจฟิลด์ การประทับ started_at และบันทึก Audit ครบเหมือนใบอื่น
+     ถ้าขั้นนี้พลาด ใบยังอยู่สถานะ "รอซ่อม" ซึ่งแก้ได้ด้วยมือ ไม่มีอะไรหาย */
+  apiUpdateTicket(token, res.ticket_id, {
+    status: STATUS_OUT,
+    vendor: vendor,
+    expect_back: iso_(back)
+  });
+
+  writeAudit_('แยกเคสอะไหล่ส่งซ่อมภายนอก', from, [
+    { field: 'ใบอะไหล่ที่เปิดใหม่', oldValue: '',
+      newValue: res.ticket_id + ' · ' + vendor + ' · กำหนดรับคืน ' + thDate_(back) }
+  ], user.name);
+
+  return { ok: true, ticket_id: res.ticket_id };
 }
 
 /* ─────────── แก้ไขใบแจ้งซ่อม ───────────
@@ -1681,6 +2040,24 @@ function updateTicketInternal_(ticketId, changes, ctx) {
       diffs.push({ field: FIELD_MAP[key], oldValue: before, newValue: v });
     });
 
+    var auditAction = ctx.action || 'แก้ไขใบแจ้งซ่อม';
+    if (ctx.needDueReason) {          // ชื่อเดิม — ครอบทั้งกำหนดเสร็จ (dueReason) และกำหนดรับคืน (backReason)
+      var moves = [];
+      var dd = diffs.filter(function (d) { return d.field === FIELD_MAP.due_at; })[0];
+      var dueWas = dd ? toDate_(dd.oldValue) : null, dueNow = dd ? toDate_(dd.newValue) : null;
+      if (dueWas && (!dueNow || Math.abs(dueNow.getTime() - dueWas.getTime()) >= 60000)) {
+        if (!ctx.dueReason) throw new Error('ต้องระบุเหตุผลที่เลื่อนหรือเปลี่ยนวันกำหนดเสร็จ');
+        moves.push(DUE_ACTION + ' — ' + ctx.dueReason);
+      }
+      var bd = diffs.filter(function (d) { return d.field === FIELD_MAP.expect_back; })[0];
+      var backWas = bd ? toDate_(bd.oldValue) : null, backNow = bd ? toDate_(bd.newValue) : null;
+      if (backWas && (!backNow || dayKey_(backWas) !== dayKey_(backNow))) {
+        if (!ctx.backReason) throw new Error('ต้องระบุเหตุผลที่เลื่อนหรือเปลี่ยนวันกำหนดรับคืน');
+        moves.push(BACK_ACTION + ' — ' + ctx.backReason);
+      }
+      if (moves.length) auditAction = (auditAction === 'แก้ไขใบแจ้งซ่อม' ? '' : auditAction + ' · ') + moves.join(' · ');
+    }
+
     if (touched.length) {
       // เขียนเฉพาะช่วงคอลัมน์ที่แตะจริง ไม่ทับทั้งแถวเผื่อมีสูตรอยู่นอกช่วง
       var minC = Math.min.apply(null, touched);
@@ -1688,7 +2065,7 @@ function updateTicketInternal_(ticketId, changes, ctx) {
       sh.getRange(rowIndex, minC + 1, 1, maxC - minC + 1)
         .setValues([rowVals.slice(minC, maxC + 1)]);
       SpreadsheetApp.flush();
-      writeAudit_(ctx.action || 'แก้ไขใบแจ้งซ่อม', ticketId, diffs, ctx.who);
+      writeAudit_(auditAction, ticketId, diffs, ctx.who);
     }
 
     // แจ้งเตือนหลังเขียนเสร็จ และยิงเฉพาะตอนเปลี่ยนจริง ไม่ใช่ทุกครั้งที่มีฟิลด์นี้ส่งมา
@@ -1806,7 +2183,7 @@ function partImage_(raw, max) {
 
 /** รายการแผนภาพที่เปิดใช้งาน — ต้องล็อกอิน: ภาพจากคู่มือผู้ผลิตไม่ควรหลุดออกหน้าเว็บสาธารณะ */
 function apiPartDiagrams(token) {
-  requireAuth_(token);
+  requireAuth_(token, undefined, true);
   var n = {};
   partsRead_(SHEET_PARTS).forEach(function (p) {
     if (String(p['เลขที่']).trim()) { var k = partIdOf_(p); n[k] = (n[k] || 0) + 1; }
@@ -1820,7 +2197,7 @@ function apiPartDiagrams(token) {
 }
 
 function apiPartDiagram(token, id) {
-  requireAuth_(token);
+  requireAuth_(token, undefined, true);
   id = String(id == null ? '' : id).trim();
   var d = partsRead_(SHEET_PARTDIAG).filter(function (r) { return partIdOf_(r) === id && isActive_(r['ใช้งาน']); })[0];
   if (!d) throw new Error('ไม่พบแผนภาพ "' + id + '"');
@@ -1865,7 +2242,7 @@ function partMatch_(id, ref) {
 
 /** รูปสภาพปกติของชิ้นส่วน — ดึงทีละชิ้นตอนช่างกดเลือก ไม่ฝังมากับ apiPartDiagram (รูปทุกชิ้นรวมกันหนักเกินไป) */
 function apiPartPhoto(token, id, ref) {
-  requireAuth_(token);
+  requireAuth_(token, undefined, true);
   id = String(id == null ? '' : id).trim(); ref = String(ref == null ? '' : ref).trim();
   var p = partsRead_(SHEET_PARTS).filter(partMatch_(id, ref))[0];
   if (!p || !driveId_(p['รูปปกติ'])) return { photo: '' };
@@ -1929,7 +2306,7 @@ var MANLINK_HEAD  = ['รหัสคู่มือ', 'หน้า', 'หั�
 
 /** ต้องล็อกอิน (ระบบนี้เปิดให้ช่างดูเฉพาะคนที่ล็อกอิน) — ส่งทะเบียนทั้งหมดในครั้งเดียว ข้อมูลหลักร้อยแถว ไม่ต้องแบ่งหน้า */
 function apiManuals(token) {
-  requireAuth_(token);
+  requireAuth_(token, undefined, true);
   var str = function (v) { return v == null ? '' : String(v).trim(); };
   var books = partsRead_(SHEET_MANUAL)
     .filter(function (b) { return str(b['รหัสคู่มือ']) && isActive_(b['ใช้งาน']); })
@@ -1983,7 +2360,7 @@ function tnoteIndex_() {
 }
 
 function apiTicketNotes(token, ticketId) {
-  requireAuth_(token);
+  requireAuth_(token, undefined, true);
   var id = String(ticketId || '').trim();
   if (!id) throw new Error('ไม่ระบุเลขใบ');
   return partsRead_(SHEET_TNOTE)
@@ -2015,6 +2392,698 @@ function apiAddTicketNote(token, ticketId, text) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ═══ DCC (ผู้ควบคุมเอกสาร ISO) — ดูอย่างเดียว ═══
+   สิทธิ์เสริม "DCC" ในชีต Users: เห็นหน้า "ติดตาม ISO" กับหน้าที่อ่านอย่างเดียวของระบบ · เข้า R&D และงานวิศวกรไม่ได้ · เขียนอะไรไม่ได้
+   กั้นเขียนที่ requireAuth_ จุดเดียว (ฟังก์ชันที่ไม่ได้ประกาศ readOnlyOk จะถูกปฏิเสธเอง) ไม่ใช่เช็คทีละหน้า
+   ผู้ดูแลระบบ (ADMIN) ไม่ถูกจำกัด แม้ใส่ DCC ไว้ในสิทธิ์เสริมด้วย */
+function permHas_(u, p) { return String((u && u.perms) || '').toUpperCase().split(/[\s,;]+/).indexOf(p) >= 0; }
+function isDcc_(u) { return !!u && (RANK[u.role] || 0) < RANK.ADMIN && permHas_(u, 'DCC'); }
+function isoLevel_(u) { return u && ((RANK[u.role] || 0) >= RANK.ADMIN || isDcc_(u)) ? 'view' : ''; }
+
+/** ใบแจ้งซ่อมที่ ISO ต้องตามต่อ: รอฝ่ายผลิตตรวจรับ · ถูกส่งกลับแก้ไข · เลยกำหนด · ยกเลิก (ดูว่ามีเหตุผลกำกับไหม) — รายการละไม่เกิน 30 แต่บอกจำนวนจริงเสมอ */
+function isoTickets_(rows, nowMs) {
+  var LIM = 30;
+  var age = function (iso) { var ms = Date.parse(iso); return isNaN(ms) ? null : Math.max(0, Math.floor((nowMs - ms) / 864e5)); };
+  var open = rows.filter(function (t) { return t.status !== STATUS_DONE && t.status !== STATUS_CANCEL; });
+  var waiting = rows.filter(function (t) { return t.status === STATUS_WAIT; }).map(function (t) {
+    return { id: t.ticket_id, machine: t.machine_name, assignee: t.assignee, since: t.completed_at, days: age(t.completed_at || t.created_at) };
+  }).sort(function (a, b) { return (b.days || 0) - (a.days || 0); });
+  var rejected = open.filter(function (t) { return String(t.verification_status || '').indexOf('ส่งกลับ') > -1; }).map(function (t) {
+    return { id: t.ticket_id, machine: t.machine_name, assignee: t.assignee, note: t.rejection_note, by: t.verified_by, at: t.verified_at };
+  });
+  var overdue = open.filter(function (t) { var d = Date.parse(t.due_at); return !isNaN(d) && d < nowMs; }).map(function (t) {
+    return { id: t.ticket_id, machine: t.machine_name, priority: t.priority, status: t.status, due: t.due_at, days: age(t.due_at) };
+  }).sort(function (a, b) { return (b.days || 0) - (a.days || 0); });
+  var cancelled = rows.filter(function (t) { return t.status === STATUS_CANCEL; }).map(function (t) {
+    return { id: t.ticket_id, machine: t.machine_name, reason: t.cancel_reason, created: t.created_at, noReason: !String(t.cancel_reason || '').trim() };
+  });   // rows เรียงใหม่→เก่ามาแล้ว
+  return {
+    openCount: open.length,
+    waitingCount: waiting.length, waiting: waiting.slice(0, LIM),
+    rejectedCount: rejected.length, rejected: rejected.slice(0, LIM),
+    overdueCount: overdue.length, overdue: overdue.slice(0, LIM),
+    cancelledCount: cancelled.length, cancelledNoReason: cancelled.filter(function (x) { return x.noReason; }).length, cancelled: cancelled.slice(0, LIM)
+  };
+}
+
+/** แผน PM ที่ ISO ต้องตาม: เลยกำหนดยังไม่ทำ · ถูกยกเลิก (ต้องมีเหตุผลกำกับ) */
+function isoPmLists_(items, today) {
+  var LIM = 30;
+  var overdue = items.filter(function (x) { return x.planned && x.planned < today && x.status !== PM_DONE && x.status !== PM_SKIP && x.status !== PM_MOVED; })
+    .sort(function (a, b) { return a.planned.localeCompare(b.planned); })
+    .map(function (x) { return { id: x.id, machine: x.machine, task: x.task, planned: x.planned, status: x.status, owner: x.owner }; });
+  var cancelled = items.filter(function (x) { return x.status === PM_SKIP; })
+    .sort(function (a, b) { return b.planned.localeCompare(a.planned); })
+    .map(function (x) { return { id: x.id, machine: x.machine, task: x.task, planned: x.planned, reason: x.reason, noReason: !String(x.reason || '').trim() }; });
+  return {
+    overdueCount: overdue.length, overdue: overdue.slice(0, LIM),
+    cancelledCount: cancelled.length, cancelledNoReason: cancelled.filter(function (x) { return x.noReason; }).length, cancelled: cancelled.slice(0, LIM)
+  };
+}
+
+/** Audit ล่าสุด (ใหม่→เก่า) — อ่านเฉพาะหางชีต ไม่ลากทั้งชีต */
+function auditRow_(r) {
+  return { at: iso_(r[0]), by: String(r[1] || ''), action: String(r[2] || ''), ref: String(r[3] || ''), field: String(r[4] || ''), oldValue: String(r[5] || ''), newValue: String(r[6] || '') };
+}
+function isoAudit_(n) {
+  var sh = ss_().getSheetByName(SHEET_AUDIT);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var last = sh.getLastRow(), start = Math.max(2, last - (n || 60) + 1);
+  return sh.getRange(start, 1, last - start + 1, AUDIT_HEADERS.length).getValues().map(auditRow_).reverse();
+}
+
+/** แถว Audit ของใบเดียว (ใหม่→เก่า) จากหาง 5000 แถว — อ่านเฉพาะคอลัมน์เลขใบก่อน แล้วอ่านช่วงที่มีใบนี้ครั้งเดียว (ไม่ลากทั้งชีตทุกครั้งที่เปิดใบ) */
+function isoAuditFor_(ticketId) {
+  var sh = ss_().getSheetByName(SHEET_AUDIT);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var last = sh.getLastRow(), start = Math.max(2, last - 4999);
+  var refs = sh.getRange(start, 4, last - start + 1, 1).getValues(), lo = -1, hi = -1;
+  for (var i = 0; i < refs.length; i++) if (String(refs[i][0]).trim() === ticketId) { if (lo < 0) lo = i; hi = i; }
+  if (lo < 0) return [];
+  return sh.getRange(start + lo, 1, hi - lo + 1, AUDIT_HEADERS.length).getValues().map(auditRow_)
+    .filter(function (r) { return r.ref.trim() === ticketId; }).reverse();
+}
+
+/** การเลื่อน/เปลี่ยนกำหนดเสร็จล่าสุดพร้อมเหตุผล (rows = แถว Audit ใหม่→เก่า) — เหตุผลอยู่หลัง "เลื่อนกำหนดเสร็จ — " ในคอลัมน์การกระทำ */
+function dueMovesOf_(rows) {
+  var K = [{ kind: 'due', field: FIELD_MAP.due_at, mark: DUE_ACTION + ' — ' }, { kind: 'back', field: FIELD_MAP.expect_back, mark: BACK_ACTION + ' — ' }];
+  var out = [];
+  rows.forEach(function (r) {
+    K.forEach(function (k, n) {
+      if (r.field !== k.field) return;
+      var i = r.action.indexOf(k.mark);
+      if (i < 0) return;
+      var why = r.action.slice(i + k.mark.length), j = why.indexOf(' · ' + K[1 - n].mark);   // บันทึกครั้งเดียวอาจเลื่อนทั้งสองกำหนด: เหตุผลแรกจบก่อนตัวคั่นของอีกกำหนด
+      out.push({ kind: k.kind, at: r.at, by: r.by, ref: r.ref, reason: j > -1 ? why.slice(0, j) : why, oldValue: r.oldValue, newValue: r.newValue });
+    });
+  });
+  return out;
+}
+function isoDueChanges_(rows) {
+  var all = dueMovesOf_(rows);
+  return { count: all.length, items: all.slice(0, 30) };
+}
+
+/** ประวัติการเลื่อนกำหนด (กำหนดเสร็จ/กำหนดรับคืน) พร้อมเหตุผลของใบเดียว — หน้าต่างรายละเอียดใบเรียกตอนเปิด · ทุกคนที่ล็อกอินดูได้ รวม DCC (อ่านอย่างเดียว) ยกเว้นจอ TV */
+function apiTicketMoves(token, ticketId) {
+  var u = requireAuth_(token, undefined, true);
+  if (u.role === 'TV') throw new Error('บัญชี TV ไม่มีสิทธิ์ดูหน้านี้');
+  var id = String(ticketId == null ? '' : ticketId).trim();
+  if (!id) throw new Error('ต้องระบุหมายเลขใบแจ้งซ่อม');
+  return dueMovesOf_(isoAuditFor_(id));
+}
+
+/** ผู้ใช้นี้เห็นหน้า "ติดตาม ISO" ไหม + ถูกจำกัดแบบ DCC ไหม (หน้าเว็บเอาไปซ่อมเมนู R&D/งานวิศวกรให้ตรงกับที่ server กั้นจริง) */
+function apiIsoAccess(token) {
+  var u = requireAuth_(token, undefined, true);
+  return { level: isoLevel_(u), restricted: isDcc_(u) };
+}
+
+/** หน้า "ติดตาม ISO" — ข้อมูลอ่านอย่างเดียวรวมจุดที่ ISO ต้องตามไว้ที่เดียว ส่วนที่อ่านไม่ได้ (ยังไม่ตั้งค่า) บอกเป็น error ของส่วนนั้น ไม่ทำให้ทั้งหน้าล้ม */
+function apiIsoOverview(token) {
+  var u = requireAuth_(token, undefined, true);
+  if (!isoLevel_(u)) throw new Error('หน้านี้สำหรับ DCC และผู้ดูแลระบบเท่านั้น');
+  var now = new Date(), today = dayKey_(now), part = function (fn) { try { return fn(); } catch (e) { return { error: String(e.message || e) }; } };
+
+  var tickets = part(function () { return isoTickets_(rowsToObjects_(), now.getTime()); });
+  var pm = part(function () {
+    var pack = pmRows_(), i = pmIdx_(pack.head), items = [];
+    pack.rows.forEach(function (r) { var o = pmObj_(r, i); if (o.planned) items.push(o); });
+    var out = isoPmLists_(items, today);
+    out.month = today.slice(0, 7);
+    out.summary = apiPmCalendar(token, Number(today.slice(0, 4)), Number(today.slice(5, 7))).summary;
+    return out;
+  });
+  var check = part(function () {
+    var days = [];
+    for (var k = 0; k < 7; k++) {
+      var d = dayKey_(new Date(now.getTime() - k * 864e5)), c = apiGetDailyCheck(token, d);
+      days.push({ date: d, total: c.total, checked: c.checked, abnormal: c.abnormal, noWho: !!c.noWho });
+    }
+    return { days: days };
+  });
+  var param = part(function () {
+    var s = apiParamStatus(token), forms = {};
+    s.machines.forEach(function (m) { var f = m.form || '(ไม่ระบุรหัสฟอร์ม)'; forms[f] = (forms[f] || 0) + 1; });
+    return {
+      asOf: s.asOf, round: s.round, total: s.machines.length,
+      stale: s.machines.filter(function (m) { return m.stale; }).length,
+      awaitingApproval: s.machines.filter(function (m) { return !m.stale && !m.approved; }).length,
+      forms: Object.keys(forms).sort().map(function (k) { return { code: k, machines: forms[k] }; })
+    };
+  });
+  var docs = part(function () {
+    var books = partsRead_(SHEET_MANUAL).filter(function (b) { return String(b['รหัสคู่มือ'] || '').trim() && isActive_(b['ใช้งาน']); });
+    return {
+      repairForm: FORM_CODE,
+      manualCount: books.length,
+      manualNoFile: books.filter(function (b) { return !driveId_(b['ไฟล์ (Drive)']); }).map(function (b) { return String(b['ชื่อคู่มือ'] || b['รหัสคู่มือ']); }).slice(0, 30)
+    };
+  });
+  var tail = part(function () { return isoAudit_(3000); });      // อ่านหาง 3000 แถวครั้งเดียว แล้วแบ่งใช้ทั้ง Audit ล่าสุดกับรายการเลื่อนกำหนด
+  var audit = Array.isArray(tail) ? tail.slice(0, 60) : tail;
+  var dueChanges = Array.isArray(tail) ? isoDueChanges_(tail) : tail;
+  return { asOf: today, tickets: tickets, dueChanges: dueChanges, pm: pm, check: check, param: param, docs: docs, audit: audit };
+}
+
+/* ═══ R&D Hub — ตารางงานโปรเจค · งานย่อย · ติดตามผล Lab ═══
+   ใช้ข้อมูลชุดเดียวกับระบบแจ้งซ่อมไปก่อน (โปรเจคยังไม่เยอะ) แต่ทุกอย่างอยู่ในชีตที่ขึ้นต้น RD- และฟังก์ชันชื่อขึ้นต้น rd กับ apiRd กลุ่มเดียว
+   ถ้าวันหนึ่งต้องแยกเป็น Apps Script อีกโปรเจค ยกบล็อกนี้ + ชีต RD- ไปได้ทั้งก้อน โดยเหลือผูกกับระบบนี้แค่ requireAuth_/Users
+   สิทธิ์: ชีต Users คอลัมน์ "สิทธิ์เสริม"  RD = แก้ได้ · RDVIEW = ดูอย่างเดียว (ผู้บริหาร) · ADMIN แก้ได้เสมอ
+   ไม่มีการลบ — เลิกทำคือเปลี่ยนสถานะเป็น "ยกเลิก" · ทุกการแก้ลงชีต Audit (ค่าเก่า→ใหม่) · ทุกการเข้าดู/แก้ลงชีต RD-Log */
+var SHEET_RDPROJ = 'RD-โปรเจค';
+var SHEET_RDTASK = 'RD-งานย่อย';
+var SHEET_RDLAB  = 'RD-ส่ง Lab';
+var SHEET_RDLOG  = 'RD-Log';
+var SHEET_RDSTD  = 'RD-มาตรฐาน';
+var SHEET_RDEXP  = 'RD-ค่าใช้จ่าย';
+var SHEET_RDFILE = 'RD-ไฟล์ผล Lab';
+var RDPROJ_HEAD = ['รหัสโปรเจค', 'ชื่อโปรเจค', 'ประเภท', 'ผลิตภัณฑ์', 'ผู้รับผิดชอบ', 'สถานะ', 'ขั้น', 'วันเริ่ม', 'กำหนดเสร็จ', 'หมายเหตุ', 'สร้างโดย', 'สร้างเมื่อ'];
+var RDTASK_HEAD = ['รหัสงาน', 'รหัสโปรเจค', 'ชื่องาน', 'ผู้รับผิดชอบ', 'วันเริ่ม', 'กำหนดเสร็จ', 'ความคืบหน้า (%)', 'สถานะ', 'รอหลังจากงาน', 'หมายเหตุ'];
+var RDLAB_HEAD  = ['รหัสตัวอย่าง', 'รหัสโปรเจค', 'รายการทดสอบ', 'ชนิด', 'Lab', 'วันที่ส่ง', 'กำหนดผล', 'สถานะ', 'ผลโดยย่อ', 'ลิงก์รายงาน', 'ค่าใช้จ่าย', 'ส่งซ้ำจาก', 'หมายเหตุ', 'ผู้บันทึก', 'บันทึกเมื่อ', 'มาตรฐาน'];   // มาตรฐาน ต่อท้ายเสมอ — ชีตเดิมถูกเติมคอลัมน์ให้เองตอนบันทึก (addMissingCols_)
+var RDSTD_HEAD  = ['รหัสมาตรฐาน', 'ชื่อมาตรฐาน', 'หัวข้อทดสอบ', 'เกณฑ์', 'เครื่องมือ', 'วิธีทดสอบโดยย่อ', 'ลิงก์เอกสาร', 'สถานะ', 'หมายเหตุ', 'สร้างโดย', 'สร้างเมื่อ'];
+var RDEXP_HEAD  = ['รหัสรายการ', 'วันที่', 'รหัสโปรเจค', 'รหัสงาน', 'หมวด', 'รายละเอียด', 'จำนวนเงิน', 'เอกสารอ้างอิง', 'สถานะ', 'หมายเหตุ', 'บันทึกโดย', 'บันทึกเมื่อ'];
+var RDFILE_HEAD = ['รหัสไฟล์', 'รหัสตัวอย่าง', 'ชื่อไฟล์', 'ขนาด (KB)', 'SHA-256', 'Drive ไฟล์', 'สถานะ', 'เหตุผลยกเลิก', 'อัปโหลดโดย', 'อัปโหลดเมื่อ', 'รหัสโปรเจค', 'ประเภทเอกสาร', 'หมายเหตุ'];   // 3 คอลัมน์ท้ายเติมทีหลัง (addMissingCols_) — แถวเดิม (PDF ผล Lab) ว่าง
+/* เอกสารแนบระดับโปรเจค (ไฟล์นำเสนอ/ผลทดสอบทดลอง) — ลากไฟล์มาวางได้ · ตรวจ "เนื้อไฟล์จริง" ไม่เชื่อนามสกุล (ตัวอักษรเปิดไฟล์ตรงกับชนิดที่อ้าง) · ไม่รับไฟล์รันได้/zip
+   ชนิดที่รับ: PDF · PowerPoint · Word · Excel · CSV · รูป (PNG/JPG) */
+var RD_DOC_KINDS = ['นำเสนอ', 'ผลทดสอบ/ทดลอง', 'รายงาน', 'ข้อมูลดิบ/ตารางผล', 'รูปภาพ', 'อื่น ๆ'];
+var RD_DOC_MIME = {
+  pdf: 'application/pdf', ppt: 'application/vnd.ms-powerpoint', doc: 'application/msword', xls: 'application/vnd.ms-excel',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  csv: 'text/csv', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg'
+};
+var RD_FILE_MAX = 8 * 1024 * 1024;   // ไฟล์ละไม่เกิน 8 MB — ผ่าน google.script.run เป็น base64 (ใหญ่ขึ้น ~1.33 เท่า) ทั้งขาขึ้นและขาดาวน์โหลด
+var RDLOG_HEAD  = ['เวลา', 'ผู้ใช้', 'การกระทำ', 'เป้าหมาย', 'รายละเอียด'];
+var RD_OPTS = {
+  dockinds: RD_DOC_KINDS, docext: Object.keys(RD_DOC_MIME),
+  types:   ['สินค้าใหม่', 'ปรับสูตร', 'แก้ปัญหา', 'ลดต้นทุน', 'ตามคำขอลูกค้า', 'อื่น ๆ'],
+  pstatus: ['วางแผน', 'กำลังทำ', 'รอผล Lab', 'พักไว้', 'เสร็จ', 'ยกเลิก'],
+  tstatus: ['ยังไม่เริ่ม', 'กำลังทำ', 'ติดขัด', 'เสร็จ'],
+  lstatus: ['เตรียมตัวอย่าง', 'ส่งแล้ว', 'ได้ผลแล้ว', 'ไม่ผ่าน', 'ส่งซ้ำ', 'ยกเลิก'],
+  lkinds:  ['ภายนอก', 'ภายใน'],
+  sstatus: ['ใช้งาน', 'เลิกใช้'],
+  ecats:   ['วัตถุดิบ', 'เครื่องมือ/อุปกรณ์', 'ค่าจ้าง/บริการภายนอก', 'เดินทาง/ขนส่ง', 'อื่น ๆ'],
+  estatus: ['ปกติ', 'ยกเลิก']
+};
+
+/** 'edit' | 'view' | '' — อ่านจากบทบาท + สิทธิ์เสริมของบัญชีที่ล็อกอิน (u มาจาก requireAuth_ ซึ่งอ่านสดจากชีต Users) */
+function rdLevel_(u) {
+  if (u.role === 'TV') return 'tv';                           // จอ TV: อ่านชุดย่อยเสมอ ไม่ว่าสิทธิ์เสริมจะเขียนว่าอะไร (rdBoardForTv_)
+  if (isDcc_(u)) return '';                                   // DCC ไม่เกี่ยวกับ R&D — แม้ใครเผลอใส่ RD ไว้ในช่องเดียวกัน
+  if ((RANK[u.role] || 0) >= RANK.ADMIN) return 'edit';
+  var p = String(u.perms || '').toUpperCase().split(/[\s,;]+/);
+  return p.indexOf('RD') >= 0 ? 'edit' : p.indexOf('RDVIEW') >= 0 ? 'view' : '';
+}
+
+/** ชุดข้อมูล R&D ที่จอ TV เห็น — ตัดที่ server ไม่ใช่แค่ซ่อนในหน้าเว็บ: ไม่มีค่าใช้จ่าย · ไม่มีไฟล์ PDF · ไม่มีค่าใช้จ่ายและลิงก์ในใบส่ง Lab */
+function rdBoardForTv_(d) {
+  d.labs = d.labs.map(function (l) { var r = {}; Object.keys(l).forEach(function (k) { if (k !== 'ค่าใช้จ่าย' && k !== 'ลิงก์รายงาน') r[k] = l[k]; }); return r; });
+  d.exps = []; d.files = []; d.people = [];
+  return d;
+}
+
+function requireRd_(token, write) {
+  var u = requireAuth_(token, undefined, !write);
+  var lv = rdLevel_(u);
+  if (!lv) throw new Error('บัญชีนี้ไม่มีสิทธิ์ใช้งาน R&D');
+  if (write && lv !== 'edit') throw new Error('บัญชีนี้ดูข้อมูล R&D ได้อย่างเดียว');
+  u.rd = lv;
+  return u;
+}
+
+/** ผู้ใช้ปัจจุบันเข้า R&D ได้ไหม — ให้หน้าเว็บรู้ว่าจะโชว์เมนูหรือไม่ (ซ่อนเมนูไม่ใช่การกันสิทธิ์ — ทุก api ด้านล่างตรวจเองอีกชั้น) */
+function apiRdAccess(token) {
+  var u = requireAuth_(token, undefined, true);
+  return { level: rdLevel_(u) };
+}
+
+/* ── ตรวจค่าที่หน้าเว็บส่งมา — ทุกค่าเป็นแค่ข้อความ เชื่อไม่ได้ ── */
+function rdText_(v, max, label, required, multi) {
+  if (v !== null && typeof v === 'object') throw new Error(label + 'ไม่ถูกต้อง');
+  var t = String(v == null ? '' : v).replace(/[\u200B-\u200D\u2060\uFEFF\u3164\u2800]/g, '');    // ตัวอักษรล่องหนผ่านช่อง "ต้องระบุ" ไม่ได้
+  t = (multi ? t.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n') : t.replace(/\s+/g, ' ')).trim();
+  if (required && !t) throw new Error('ต้องระบุ' + label);
+  if (t.length > max) throw new Error(label + 'ยาวเกิน ' + max + ' ตัวอักษร');
+  return t;
+}
+function rdEnum_(v, list, label) {
+  var t = String(v == null ? '' : v).trim();
+  if (list.indexOf(t) < 0) throw new Error(label + 'ไม่ถูกต้อง');
+  return t;
+}
+function rdDate_(v, label) {
+  var t = String(v == null ? '' : v).trim();
+  if (!t) return '';
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  var d = m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (!d || +m[1] < 2000 || +m[1] > 2100 || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) throw new Error(label + 'ต้องเป็นวันที่แบบ ปปปป-ดด-วว (ค.ศ. 2000–2100)');
+  return t;
+}
+function rdNum_(v, min, max, label) {
+  if (v === '' || v == null) return '';
+  var s = String(v).trim();
+  var n = typeof v === 'object' || typeof v === 'boolean' || !/^-?\d+(\.\d+)?$/.test(s) ? NaN : Number(s);
+  if (!isFinite(n) || n < min || n > max) throw new Error(label + 'ต้องเป็นตัวเลข ' + min + '–' + max);
+  return n;
+}
+function rdUrl_(v) {
+  var t = String(v == null ? '' : v).trim();
+  if (!t) return '';
+  if (!/^https:\/\/[^\s]+$/i.test(t) || t.length > 500) throw new Error('ลิงก์รายงานต้องขึ้นต้นด้วย https://');
+  return t;
+}
+function rdOrder_(a, b) { return String(a).localeCompare(String(b), 'en', { numeric: true }); }
+function rdToday_() { return Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd'); }
+
+function rdSheet_(name, head) {
+  partSheet_(name, head);                              // สร้างให้ตอนเขียนครั้งแรก — ไม่ต้องรัน upgradeSheet ก่อน
+  return sheet_(name);
+}
+
+/** บันทึกเหตุการณ์ — เขียนต่อท้ายเท่านั้น ล้มเหลวต้องไม่ทำให้งานหลักล้ม */
+function rdLog_(user, action, target, detail) {
+  try {
+    rdSheet_(SHEET_RDLOG, RDLOG_HEAD).appendRow([new Date().toISOString(), deFormula_(String(user || '')), action, deFormula_(String(target || '')), deFormula_(String(detail || '').slice(0, 4000))]);   // เต็มกว่า Audit (ตัดที่ 300) — ค่าเดิมของผล Lab ยาวต้องกู้ได้
+  } catch (e) { Logger.log('RD-Log: ' + e.message); }
+}
+
+/** เปิดหน้า R&D = เหตุการณ์ "เปิดดู" แต่บันทึกไม่เกินครั้งละ 30 นาทีต่อคน ไม่งั้นชีตโตตามจำนวนครั้งที่กด refresh */
+function rdViewLog_(u) {
+  var key = 'rdv_' + String(u.email || u.name || '').toLowerCase();
+  try {
+    var c = CacheService.getScriptCache();
+    if (c.get(key)) return;
+    c.put(key, '1', 1800);
+  } catch (e) {}
+  rdLog_(u.name || u.email, 'เปิดดู', 'R&D', '');
+}
+
+/** แถวของชีตเป็น object ตามหัวคอลัมน์ — ชีตยังไม่มี = ว่าง */
+function rdRead_(name) { return partsRead_(name).map(function (o) { var r = {}; Object.keys(o).forEach(function (k) { r[k] = rdCell_(o[k]); }); return r; }); }
+
+/** Date → ข้อความ (วันล้วน = ปปปป-ดด-วว · มีเวลา = ISO) — Date ส่งออกผ่าน google.script.run ไม่ได้ ทั้งก้อนจะกลายเป็น null */
+function rdCell_(v) {
+  if (Object.prototype.toString.call(v) !== '[object Date]') return v;
+  if (isNaN(v.getTime())) return '';
+  var tz = Session.getScriptTimeZone(), day = Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+  return Utilities.formatDate(v, tz, 'HH:mm:ss') === '00:00:00' ? day : v.toISOString();
+}
+
+/** เพิ่มหรือแก้ 1 แถว ในล็อกเดียว: id ว่าง = เพิ่ม (newId สร้างจากแถวที่มีอยู่) · มีค่า = แก้แถวที่รหัสตรง
+    make(old, rows) คืนอาเรย์ค่าทั้งแถว (old = object ของแถวเดิม หรือ null) — คอลัมน์ที่ไม่ควรเปลี่ยนต้องก๊อปจาก old เอง */
+function rdUpsert_(name, head, id, newId, make, who, action, noRdLog) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = rdSheet_(name, head);
+    var vals = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, head.length).getValues() : [];
+    var objs = vals.map(function (r) { var o = {}; head.forEach(function (h, i) { o[h] = rdCell_(r[i]); }); return o; });
+    var at = -1;
+    if (id) {
+      objs.forEach(function (o, i) { if (String(o[head[0]]) === String(id)) at = i; });
+      if (at < 0) throw new Error('ไม่พบรายการ ' + id);
+    }
+    var old = at >= 0 ? objs[at] : null;
+    var key = id || newId(objs);
+    if (!id && objs.some(function (o) { return String(o[head[0]]) === String(key); })) throw new Error('รายการ ' + key + ' ถูกบันทึกพร้อมกันโดยอีกคนแล้ว — โหลดหน้าใหม่แล้วลองอีกครั้ง');
+    var row = make(old, objs, key);
+    row[0] = key;
+    var safe = row.map(function (v) { return typeof v === 'string' ? deFormula_(v) : v; });
+    var diffs = [];
+    safe.forEach(function (v, i) {
+      var was = old ? old[head[i]] : '';
+      if (String(was == null ? '' : was) !== String(v == null ? '' : v)) diffs.push({ field: head[i], oldValue: was, newValue: v });
+    });
+    /* ตั้งเป็นข้อความก่อนเขียนทุกครั้ง — ไม่งั้น Sheets แปลง "2026-02-13" เป็น Date เอง */
+    var rowNo = at >= 0 ? at + 2 : sh.getLastRow() + 1;
+    if (at < 0 || diffs.length) {
+      var rg = sh.getRange(rowNo, 1, 1, head.length);
+      rg.setNumberFormat('@');
+      rg.setValues([safe]);
+    }
+    SpreadsheetApp.flush();
+    if (diffs.length || at < 0) {
+      writeAudit_(action + (at >= 0 ? ' (แก้)' : ' (เพิ่ม)'), key, at >= 0 ? diffs : [], who);
+      if (!noRdLog) rdLog_(who, at >= 0 ? 'แก้' : 'เพิ่ม', key, at >= 0 ? JSON.stringify(diffs) : name);
+    }
+    var out = {};
+    head.forEach(function (h, i) { out[h] = row[i]; });
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function rdNextSeq_(objs, idCol, prefix) {
+  var max = 0, re = new RegExp('^' + prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\d+)$');
+  objs.forEach(function (o) { var m = re.exec(String(o[idCol])); if (m && +m[1] > max) max = +m[1]; });
+  return max + 1;
+}
+function rdPad_(n, w) { var s = String(n); while (s.length < w) s = '0' + s; return s; }    // ห้ามตัดหลักท้าย — เลขที่ 100 ต้องเป็น 100 ไม่ใช่ 00
+
+function apiRdSaveProject(token, p) { return rdSaveProject_(requireRd_(token, true), p); }
+function rdSaveProject_(u, p) {
+  p = p || {};
+  var f = {
+    name: rdText_(p.name, 120, 'ชื่อโปรเจค', true), type: rdEnum_(p.type, RD_OPTS.types, 'ประเภท'),
+    product: rdText_(p.product, 120, 'ผลิตภัณฑ์'), owner: rdText_(p.owner, 80, 'ผู้รับผิดชอบ', true),
+    status: rdEnum_(p.status || 'วางแผน', RD_OPTS.pstatus, 'สถานะ'), stage: rdText_(p.stage, 60, 'ขั้น'),
+    start: rdDate_(p.start, 'วันเริ่ม'), due: rdDate_(p.due, 'กำหนดเสร็จ'), note: rdText_(p.note, 500, 'หมายเหตุ', false, true)
+  };
+  if (f.start && f.due && f.due < f.start) throw new Error('กำหนดเสร็จต้องไม่ก่อนวันเริ่ม');
+  var yy = rdToday_().slice(2, 4);
+  return rdUpsert_(SHEET_RDPROJ, RDPROJ_HEAD, String(p.id || '').trim(),
+    function (objs) { return 'RD-P-' + yy + '-' + rdPad_(rdNextSeq_(objs, 'รหัสโปรเจค', 'RD-P-' + yy + '-'), 2); },
+    function (old) {
+      return ['', f.name, f.type, f.product, f.owner, f.status, f.stage, f.start, f.due, f.note,
+              old ? old['สร้างโดย'] : (u.name || u.email), old ? old['สร้างเมื่อ'] : new Date().toISOString()];
+    }, u.name || u.email, 'R&D โปรเจค');
+}
+
+function rdProjectExists_(id) {
+  return rdRead_(SHEET_RDPROJ).some(function (o) { return String(o['รหัสโปรเจค']) === id; });
+}
+
+/** งานที่ "รอหลังจาก" ต้องอยู่โปรเจคเดียวกัน ไม่รอตัวเอง และไม่วนเป็นวงกลม — ใช้ร่วมกับงานวิศวกร (ชีตงานทั้งสองใช้ชื่อคอลัมน์ รหัสงาน/รหัสโปรเจค/รอหลังจากงาน เหมือนกัน) */
+function rdAfterCheck_(rows, pid, tid, after) {
+  if (!after) return;
+  if (!pid) throw new Error('งานที่ไม่อยู่ในโปรเจคตั้งให้รองานอื่นไม่ได้');
+  var dep = rows.filter(function (o) { return String(o['รหัสงาน']) === after && String(o['รหัสโปรเจค']) === pid; })[0];
+  if (!dep) throw new Error('งานที่ต้องรอ ' + after + ' ไม่อยู่ในโปรเจคนี้');
+  if (after === tid) throw new Error('งานรอตัวเองไม่ได้');
+  if (tid) {
+    var byId = {}; rows.forEach(function (o) { byId[String(o['รหัสงาน'])] = o; });
+    for (var hop = dep, n = 0; hop && n < 500; n++, hop = byId[String(hop['รอหลังจากงาน'] || '')])
+      if (String(hop['รหัสงาน']) === tid) throw new Error('งานรอกันเป็นวงกลม — ' + tid + ' ต้องรอตัวเองทางอ้อม');
+  }
+}
+
+function apiRdSaveTask(token, t) { return rdSaveTask_(requireRd_(token, true), t); }
+function rdSaveTask_(u, t) {
+  t = t || {};
+  var tid = String(t.id || '').trim();
+  var cur = tid ? rdRead_(SHEET_RDTASK).filter(function (o) { return String(o['รหัสงาน']) === tid; })[0] : null;
+  var pid = cur ? String(cur['รหัสโปรเจค']) : rdText_(t.project, 40, 'รหัสโปรเจค', true);   // แก้งานเดิม = โปรเจคเดิม ไม่เชื่อค่าจากหน้าเว็บ
+  if (!rdProjectExists_(pid)) throw new Error('ไม่พบโปรเจค ' + pid);
+  var f = {
+    name: rdText_(t.name, 160, 'ชื่องาน', true), owner: rdText_(t.owner, 80, 'ผู้รับผิดชอบ'),
+    start: rdDate_(t.start, 'วันเริ่ม'), due: rdDate_(t.due, 'กำหนดเสร็จ'),
+    pct: rdNum_(t.pct, 0, 100, 'ความคืบหน้า'), status: rdEnum_(t.status || 'ยังไม่เริ่ม', RD_OPTS.tstatus, 'สถานะ'),
+    after: rdText_(t.after, 40, 'รอหลังจากงาน'), note: rdText_(t.note, 500, 'หมายเหตุ', false, true)
+  };
+  if (f.start && f.due && f.due < f.start) throw new Error('กำหนดเสร็จต้องไม่ก่อนวันเริ่ม');
+  if (f.status === 'เสร็จ') f.pct = 100;
+  rdAfterCheck_(rdRead_(SHEET_RDTASK), pid, tid, f.after);
+  return rdUpsert_(SHEET_RDTASK, RDTASK_HEAD, String(t.id || '').trim(),
+    function (objs) { return pid + '.' + rdPad_(rdNextSeq_(objs.filter(function (o) { return String(o['รหัสโปรเจค']) === pid; }), 'รหัสงาน', pid + '.'), 2); },
+    function (old) { return ['', old ? old['รหัสโปรเจค'] : pid, f.name, f.owner, f.start, f.due, f.pct === '' ? 0 : f.pct, f.status, f.after, f.note]; },
+    u.name || u.email, 'R&D งานย่อย');
+}
+
+function apiRdSaveLab(token, l) {
+  var u = requireRd_(token, true);
+  l = l || {};
+  var pid = rdText_(l.project, 40, 'รหัสโปรเจค');
+  if (pid && !rdProjectExists_(pid)) throw new Error('ไม่พบโปรเจค ' + pid);
+  var f = {
+    tests: rdText_(l.tests, 600, 'รายการทดสอบ', true, true), kind: rdEnum_(l.kind || 'ภายนอก', RD_OPTS.lkinds, 'ชนิด'),
+    lab: rdText_(l.lab, 120, 'Lab', true), sent: rdDate_(l.sent, 'วันที่ส่ง'), due: rdDate_(l.due, 'กำหนดผล'),
+    status: rdEnum_(l.status || 'เตรียมตัวอย่าง', RD_OPTS.lstatus, 'สถานะ'), result: rdText_(l.result, 500, 'ผลโดยย่อ', false, true),
+    url: rdUrl_(l.url), cost: rdNum_(l.cost, 0, 100000000, 'ค่าใช้จ่าย'), redo: rdText_(l.redo, 40, 'ส่งซ้ำจาก'),
+    note: rdText_(l.note, 500, 'หมายเหตุ', false, true)
+  };
+  if (f.sent && f.due && f.due < f.sent) throw new Error('กำหนดผลต้องไม่ก่อนวันที่ส่ง');
+  if (f.status === 'ส่งแล้ว' && !f.sent) throw new Error('สถานะ "ส่งแล้ว" ต้องมีวันที่ส่ง');
+  f.stds = rdStdCodes_(l.stds);
+  if (f.redo && f.redo === String(l.id || '').trim()) throw new Error('ส่งซ้ำจากตัวเองไม่ได้');
+  if (f.redo && !rdRead_(SHEET_RDLAB).some(function (o) { return String(o['รหัสตัวอย่าง']) === f.redo; })) throw new Error('ไม่พบตัวอย่างเดิม ' + f.redo);
+  var ym = rdToday_().slice(2, 4) + rdToday_().slice(5, 7);
+  return rdUpsert_(SHEET_RDLAB, RDLAB_HEAD, String(l.id || '').trim(),
+    function (objs) { return 'RD-' + ym + '-' + rdPad_(rdNextSeq_(objs, 'รหัสตัวอย่าง', 'RD-' + ym + '-'), 3); },
+    function (old) {
+      return ['', pid, f.tests, f.kind, f.lab, f.sent, f.due, f.status, f.result, f.url, f.cost, f.redo, f.note,
+              old ? old['ผู้บันทึก'] : (u.name || u.email), old ? old['บันทึกเมื่อ'] : new Date().toISOString(), f.stds];
+    }, u.name || u.email, 'R&D ส่ง Lab');
+}
+
+/** มาตรฐานที่เลือกในใบส่ง Lab: "รหัส, รหัส" → ตรวจว่ามีในทะเบียนจริงทุกตัว · คืนข้อความที่จัดรูปแล้ว (ไม่ซ้ำ) */
+function rdStdCodes_(raw) {
+  var want = rdText_(raw, 400, 'มาตรฐาน').split(',').map(function (x) { return x.trim(); }).filter(String);
+  if (!want.length) return '';
+  var have = {};
+  rdRead_(SHEET_RDSTD).forEach(function (o) { have[String(o['รหัสมาตรฐาน'])] = true; });
+  var out = [];
+  want.forEach(function (w) {
+    if (!have[w]) throw new Error('ไม่พบมาตรฐาน ' + w + ' ในทะเบียน');
+    if (out.indexOf(w) < 0) out.push(w);
+  });
+  return out.join(', ');
+}
+
+/** ทะเบียนมาตรฐานการทดสอบ — ทดสอบอะไร / เกณฑ์ / เครื่องมือ · รหัสตั้งเองครั้งเดียวแก้ไม่ได้ (ใบส่ง Lab อ้างรหัสนี้)
+    ปรับเกณฑ์ภายหลัง = แก้แถวเดิม (Audit เก็บค่าเดิม→ใหม่) · ถ้าเป็นฉบับใหม่ของมาตรฐาน ให้เพิ่มรหัสใหม่ แล้วตั้งฉบับเก่าเป็น "เลิกใช้" */
+function apiRdSaveStd(token, s) { return rdSaveStd_(requireRd_(token, true), s); }
+function rdSaveStd_(u, s) {
+  s = s || {};
+  var id = String(s.id || '').trim();
+  var f = {
+    name: rdText_(s.name, 160, 'ชื่อมาตรฐาน', true), tests: rdText_(s.tests, 800, 'หัวข้อทดสอบ', true, true),
+    criteria: rdText_(s.criteria, 1200, 'เกณฑ์', false, true), equip: rdText_(s.equip, 400, 'เครื่องมือ', false, true),
+    method: rdText_(s.method, 1200, 'วิธีทดสอบโดยย่อ', false, true), url: rdUrl_(s.url),
+    status: rdEnum_(s.status || 'ใช้งาน', RD_OPTS.sstatus, 'สถานะ'), note: rdText_(s.note, 500, 'หมายเหตุ', false, true)
+  };
+  var code = id || rdText_(s.code, 40, 'รหัสมาตรฐาน', true);
+  if (/[,;|]/.test(code)) throw new Error('รหัสมาตรฐานห้ามมีเครื่องหมาย , ; |');
+  return rdUpsert_(SHEET_RDSTD, RDSTD_HEAD, id,
+    function (objs) {
+      if (objs.some(function (o) { return String(o['รหัสมาตรฐาน']).toLowerCase() === code.toLowerCase(); })) throw new Error('มีรหัสมาตรฐาน ' + code + ' อยู่แล้ว');
+      return code;
+    },
+    function (old) {
+      return ['', f.name, f.tests, f.criteria, f.equip, f.method, f.url, f.status, f.note,
+              old ? old['สร้างโดย'] : (u.name || u.email), old ? old['สร้างเมื่อ'] : new Date().toISOString()];
+    }, u.name || u.email, 'R&D มาตรฐาน');
+}
+
+/** สมุดค่าใช้จ่ายของโปรเจค/งานย่อย — บันทึกใหม่ได้ แก้ได้เฉพาะ เอกสารอ้างอิง · หมายเหตุ · ยกเลิก (ต้องใส่เหตุผล)
+    วันที่/โปรเจค/งาน/หมวด/รายละเอียด/ยอดเงิน แก้ไม่ได้หลังบันทึก — พิมพ์ผิดให้ยกเลิกแล้วลงใหม่ (ตัวเลขการเงินไม่ถูกแก้เงียบ ๆ)
+    ค่า Lab ให้ลงที่ช่อง "ค่าใช้จ่าย" ในใบส่ง Lab หน้าสรุปนับรวมให้เอง — ห้ามลงซ้ำที่นี่ */
+function apiRdSaveExp(token, x) { return rdSaveExp_(requireRd_(token, true), x); }
+function rdSaveExp_(u, x) {
+  x = x || {};
+  var id = String(x.id || '').trim();
+  var ref = rdText_(x.ref, 60, 'เอกสารอ้างอิง'), note = rdText_(x.note, 300, 'หมายเหตุ', false, true);
+  var status = rdEnum_(x.status || 'ปกติ', RD_OPTS.estatus, 'สถานะ');
+  var f = null;
+  if (!id) {
+    if (status === 'ยกเลิก') throw new Error('บันทึกใหม่เป็นสถานะยกเลิกไม่ได้');
+    f = { date: rdDate_(x.date, 'วันที่'), project: rdText_(x.project, 40, 'รหัสโปรเจค', true), task: rdText_(x.task, 40, 'งานย่อย'),
+          cat: rdEnum_(x.cat, RD_OPTS.ecats, 'หมวด'), desc: rdText_(x.desc, 200, 'รายละเอียด', true), amount: rdNum_(x.amount, 0.01, 100000000, 'จำนวนเงิน') };
+    if (!f.date) throw new Error('ต้องระบุวันที่');
+    if (f.amount === '') throw new Error('ต้องระบุจำนวนเงิน');
+    f.amount = Math.round(f.amount * 100) / 100;
+    if (!rdProjectExists_(f.project)) throw new Error('ไม่พบโปรเจค ' + f.project);
+    if (f.task && !rdRead_(SHEET_RDTASK).some(function (o) { return String(o['รหัสงาน']) === f.task && String(o['รหัสโปรเจค']) === f.project; }))
+      throw new Error('งานย่อย ' + f.task + ' ไม่อยู่ในโปรเจคนี้');
+  }
+  var ym = rdToday_().slice(2, 4) + rdToday_().slice(5, 7);
+  return rdUpsert_(SHEET_RDEXP, RDEXP_HEAD, id,
+    function (objs) { return 'RD-E-' + ym + '-' + rdPad_(rdNextSeq_(objs, 'รหัสรายการ', 'RD-E-' + ym + '-'), 3); },
+    function (old) {
+      if (old) {
+        var was = old['สถานะ'] || 'ปกติ';
+        if (was === 'ยกเลิก' && status !== 'ยกเลิก') throw new Error('รายการที่ยกเลิกแล้วเปิดกลับไม่ได้ — บันทึกรายการใหม่แทน');
+        if (was !== 'ยกเลิก' && status === 'ยกเลิก' && !note) throw new Error('ยกเลิกรายการต้องใส่เหตุผลในหมายเหตุ');
+        // ช่องที่แก้ไม่ได้ใช้ค่าเดิมในชีตเสมอ ไม่เชื่อค่าจากหน้าเว็บ
+        return ['', old['วันที่'], old['รหัสโปรเจค'], old['รหัสงาน'], old['หมวด'], old['รายละเอียด'], old['จำนวนเงิน'], ref, status, note, old['บันทึกโดย'], old['บันทึกเมื่อ']];
+      }
+      return ['', f.date, f.project, f.task, f.cat, f.desc, f.amount, ref, 'ปกติ', note, u.name || u.email, new Date().toISOString()];
+    }, u.name || u.email, 'R&D ค่าใช้จ่าย');
+}
+
+/** โฟลเดอร์เก็บ PDF ผล Lab ใน Drive ของเจ้าของระบบ — สร้างเป็นส่วนตัว ไม่แชร์ให้ใคร (คนดูไฟล์ผ่านแอปนี้ที่ตรวจสิทธิ์ R&D ก่อนทุกครั้ง)
+    รหัสโฟลเดอร์เก็บใน Script Properties (ไม่ใช่ชีตที่แชร์กัน) */
+function rdLabFolder_() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var props = PropertiesService.getScriptProperties(), id = props.getProperty('RD_LAB_FOLDER');
+    if (id) { try { var f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) { /* โฟลเดอร์หาย/ถูกลบ → สร้างใหม่ */ } }
+    var nf = DriveApp.createFolder('EngineerHub R&D — ผลทดสอบ Lab');
+    props.setProperty('RD_LAB_FOLDER', nf.getId());
+    return nf;
+  } finally { lock.releaseLock(); }
+}
+
+/** ชื่อไฟล์ที่ปลอดภัย: ตัดพาธ/อักขระควบคุม/อักขระต้องห้าม · ต้องลงท้าย .pdf · ไม่เกิน 100 ตัวอักษร */
+function rdFileName_(raw) {
+  var n = String(raw == null ? '' : raw).split(/[\\\/]/).pop().replace(/[\u0000-\u001f<>:"|?*\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ').trim();
+  if (!/\.pdf$/i.test(n)) throw new Error('ไฟล์ต้องเป็น PDF (นามสกุล .pdf)');
+  if (n.length > 100) n = n.slice(0, 96).replace(/\.+$/, '') + '.pdf';
+  if (n.length < 5) throw new Error('ชื่อไฟล์ไม่ถูกต้อง');
+  return n;
+}
+
+/** ชื่อไฟล์เอกสารที่ปลอดภัย + นามสกุลที่รับ (ตัดพาธ/อักขระควบคุม/อักขระต้องห้าม เหมือน rdFileName_) → { name, ext } */
+function rdDocName_(raw) {
+  var n = String(raw == null ? '' : raw).split(/[\\\/]/).pop().replace(/[\u0000-\u001f<>:"|?*\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ').trim();
+  var m = /\.([A-Za-z0-9]{2,5})$/.exec(n), ext = m ? m[1].toLowerCase() : '';
+  if (!RD_DOC_MIME[ext]) throw new Error('รับเฉพาะไฟล์ ' + Object.keys(RD_DOC_MIME).join(' · ') + ' — ชนิด "' + (ext || 'ไม่มีนามสกุล') + '" แนบไม่ได้');
+  if (n.length > 100) n = n.slice(0, 100 - ext.length - 1).replace(/\.+$/, '') + '.' + ext;
+  if (n.length < ext.length + 2) throw new Error('ชื่อไฟล์ไม่ถูกต้อง');
+  return { name: n, ext: ext };
+}
+
+/** เนื้อไฟล์ตรงกับนามสกุลที่อ้างไหม — ดูตัวอักษรแรก ๆ (magic bytes) · CSV ไม่มีเลขนำ จึงเช็คว่าเป็นข้อความ (ไม่มีไบต์ 0) */
+function rdDocSniff_(ext, b) {
+  var at = function (i) { return b[i] & 255; };
+  var starts = function (arr) { if (b.length < arr.length) return false; for (var i = 0; i < arr.length; i++) if (at(i) !== arr[i]) return false; return true; };
+  if (ext === 'pdf') return starts([0x25, 0x50, 0x44, 0x46, 0x2D]);                       // %PDF-
+  if (ext === 'png') return starts([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+  if (ext === 'jpg' || ext === 'jpeg') return starts([0xFF, 0xD8, 0xFF]);
+  if (ext === 'pptx' || ext === 'docx' || ext === 'xlsx') return starts([0x50, 0x4B, 0x03, 0x04]);     // OOXML = zip
+  if (ext === 'ppt' || ext === 'doc' || ext === 'xls') return starts([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);   // OLE2
+  if (ext === 'csv') { for (var i = 0; i < b.length && i < 4096; i++) if (at(i) === 0) return false; return b.length > 0; }
+  return false;
+}
+
+/** แนบเอกสารกับโปรเจค (ไฟล์นำเสนอ/ผลทดสอบ) — p = {project, kind, name, b64, note}
+    ตรวจสิทธิ์แก้ → โปรเจคต้องมีอยู่ → ชนิดไฟล์+เนื้อไฟล์ → ขนาด → ไม่ซ้ำ (แฮชเดียวกันในโปรเจคเดียวกัน) → เก็บใน Drive ส่วนตัวของเจ้าของระบบ
+    แถวทะเบียนเพิ่มได้อย่างเดียว ไฟล์ใน Drive ไม่ถูกลบ/เขียนทับ — ยกเลิกใช้ apiRdVoidFile (ต้องมีเหตุผล) */
+function apiRdAttach(token, p) {
+  var u = requireRd_(token, true);
+  p = p || {};
+  var project = rdText_(p.project, 40, 'รหัสโปรเจค', true);
+  if (!rdProjectExists_(project)) throw new Error('ไม่พบโปรเจค ' + project);
+  var kind = rdEnum_(p.kind, RD_DOC_KINDS, 'ประเภทเอกสาร');
+  var note = rdText_(p.note, 200, 'หมายเหตุ', false);
+  var nm = rdDocName_(p.name);
+  var b64 = String(p.b64 == null ? '' : p.b64).replace(/\s+/g, '');
+  if (!b64) throw new Error('ไม่พบข้อมูลไฟล์');
+  if (b64.length > Math.ceil(RD_FILE_MAX / 3) * 4) throw new Error('ไฟล์ใหญ่เกิน ' + (RD_FILE_MAX / 1048576) + ' MB');
+  var bytes;
+  try { bytes = Utilities.base64Decode(b64); } catch (e) { throw new Error('ข้อมูลไฟล์เสียหาย'); }
+  if (bytes.length > RD_FILE_MAX) throw new Error('ไฟล์ใหญ่เกิน ' + (RD_FILE_MAX / 1048576) + ' MB');
+  if (!rdDocSniff_(nm.ext, bytes)) throw new Error('เนื้อไฟล์ไม่ตรงกับนามสกุล .' + nm.ext + ' — ไฟล์อาจเสียหรือเปลี่ยนนามสกุลมา');
+  var hash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+  var dup = function (objs) { return objs.some(function (o) { return String(o['รหัสโปรเจค']) === project && String(o['SHA-256']) === hash && o['สถานะ'] !== 'ยกเลิก'; }); };
+  if (dup(rdRead_(SHEET_RDFILE))) throw new Error('ไฟล์นี้แนบกับโปรเจค ' + project + ' ไว้แล้ว');
+  var file = rdLabFolder_().createFile(Utilities.newBlob(bytes, RD_DOC_MIME[nm.ext], project + '_' + nm.name));
+  var ym = rdToday_().slice(2, 4) + rdToday_().slice(5, 7);
+  var row = rdUpsert_(SHEET_RDFILE, RDFILE_HEAD, '',
+    function (objs) { return 'RD-F-' + ym + '-' + rdPad_(rdNextSeq_(objs, 'รหัสไฟล์', 'RD-F-' + ym + '-'), 3); },
+    function (old, objs) {
+      if (dup(objs)) throw new Error('ไฟล์นี้แนบกับโปรเจค ' + project + ' ไว้แล้ว');
+      return ['', '', nm.name, Math.max(1, Math.round(bytes.length / 1024)), hash, file.getId(), 'ปกติ', '', u.name || u.email, new Date().toISOString(), project, kind, note];
+    }, u.name || u.email, 'R&D เอกสารโปรเจค');
+  return rdFilePublic_(row);
+}
+
+function rdFilePublic_(o) { var r = {}; Object.keys(o).forEach(function (k) { if (k !== 'Drive ไฟล์') r[k] = o[k]; }); return r; }   // รหัสไฟล์ใน Drive ไม่ส่งออกหน้าเว็บ
+
+/** แนบ PDF ผล Lab: ตรวจสิทธิ์แก้ → ตรวจ PDF จริง (ตัวอักษรเปิด %PDF- ไม่เชื่อนามสกุลหรือ mime จากหน้าเว็บ) · ขนาด · ซ้ำ (SHA-256) → เก็บใน Drive
+    แถวทะเบียนเพิ่มได้อย่างเดียว ไฟล์ใน Drive ไม่ถูกลบ/เขียนทับ — ยกเลิกคือสถานะในทะเบียน (พร้อมเหตุผล) */
+function apiRdUploadFile(token, p) {
+  var u = requireRd_(token, true);
+  p = p || {};
+  var lab = rdText_(p.lab, 40, 'รหัสตัวอย่าง', true), name = rdFileName_(p.name);
+  var labRow = rdRead_(SHEET_RDLAB).filter(function (o) { return String(o['รหัสตัวอย่าง']) === lab; })[0];
+  if (!labRow) throw new Error('ไม่พบตัวอย่าง ' + lab);
+  var labProject = String(labRow['รหัสโปรเจค'] || '');
+  var b64 = String(p.b64 == null ? '' : p.b64).replace(/\s+/g, '');
+  if (!b64) throw new Error('ไม่พบข้อมูลไฟล์');
+  if (b64.length > Math.ceil(RD_FILE_MAX / 3) * 4) throw new Error('ไฟล์ใหญ่เกิน ' + (RD_FILE_MAX / 1048576) + ' MB');
+  var bytes;
+  try { bytes = Utilities.base64Decode(b64); } catch (e) { throw new Error('ข้อมูลไฟล์เสียหาย'); }
+  if (bytes.length > RD_FILE_MAX) throw new Error('ไฟล์ใหญ่เกิน ' + (RD_FILE_MAX / 1048576) + ' MB');
+  var head = ''; for (var i = 0; i < 5 && i < bytes.length; i++) head += String.fromCharCode(bytes[i] & 255);
+  if (head !== '%PDF-') throw new Error('ไฟล์นี้ไม่ใช่ PDF');
+  var hash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+  var dup = function (objs) { return objs.some(function (o) { return String(o['รหัสตัวอย่าง']) === lab && String(o['SHA-256']) === hash && o['สถานะ'] !== 'ยกเลิก'; }); };
+  if (dup(rdRead_(SHEET_RDFILE))) throw new Error('ไฟล์นี้แนบกับตัวอย่าง ' + lab + ' ไว้แล้ว');
+  var file = rdLabFolder_().createFile(Utilities.newBlob(bytes, 'application/pdf', lab + '_' + name));
+  var ym = rdToday_().slice(2, 4) + rdToday_().slice(5, 7);
+  var row = rdUpsert_(SHEET_RDFILE, RDFILE_HEAD, '',
+    function (objs) { return 'RD-F-' + ym + '-' + rdPad_(rdNextSeq_(objs, 'รหัสไฟล์', 'RD-F-' + ym + '-'), 3); },
+    function (old, objs) {
+      if (dup(objs)) throw new Error('ไฟล์นี้แนบกับตัวอย่าง ' + lab + ' ไว้แล้ว');
+      return ['', lab, name, Math.max(1, Math.round(bytes.length / 1024)), hash, file.getId(), 'ปกติ', '', u.name || u.email, new Date().toISOString(), labProject, 'ผลทดสอบ/ทดลอง', ''];
+    }, u.name || u.email, 'R&D ไฟล์ผล Lab');
+  return rdFilePublic_(row);
+}
+
+/** ยกเลิกไฟล์ (ต้องมีเหตุผล) — ไฟล์ใน Drive คงอยู่เป็นหลักฐาน · เปิดกลับไม่ได้ ให้แนบใหม่ */
+function apiRdVoidFile(token, id, reason) {
+  var u = requireRd_(token, true);
+  var why = rdText_(reason, 200, 'เหตุผลที่ยกเลิก', true);
+  var row = rdUpsert_(SHEET_RDFILE, RDFILE_HEAD, String(id || '').trim(), null,
+    function (old) {
+      if (old['สถานะ'] === 'ยกเลิก') throw new Error('ไฟล์นี้ยกเลิกไปแล้ว');
+      var r = RDFILE_HEAD.map(function (h) { return old[h]; });
+      r[RDFILE_HEAD.indexOf('สถานะ')] = 'ยกเลิก'; r[RDFILE_HEAD.indexOf('เหตุผลยกเลิก')] = why;
+      return r;
+    }, u.name || u.email, 'R&D ไฟล์ผล Lab');
+  return rdFilePublic_(row);
+}
+
+/** ส่งไฟล์ให้หน้าเว็บเปิด/ดาวน์โหลด — ผู้ดูอย่างเดียว (RDVIEW) ก็เปิดได้ · ไฟล์ที่ยกเลิกแล้วยังเปิดได้ (หลักฐาน) · ทุกครั้งลง RD-Log */
+function apiRdGetFile(token, id) {
+  var u = requireRd_(token, false);
+  if (u.rd === 'tv') throw new Error('บัญชี TV เปิดไฟล์ PDF ไม่ได้');
+  var fid = String(id || '').trim();
+  var row = rdRead_(SHEET_RDFILE).filter(function (o) { return String(o['รหัสไฟล์']) === fid; })[0];
+  if (!row) throw new Error('ไม่พบไฟล์ ' + fid);
+  var blob;
+  try { blob = DriveApp.getFileById(String(row['Drive ไฟล์'])).getBlob(); } catch (e) { throw new Error('เปิดไฟล์ใน Drive ไม่ได้ (ถูกย้ายหรือลบ?) — แจ้งผู้ดูแลระบบ'); }
+  rdLog_(u.name || u.email, 'เปิดไฟล์', fid, String(row['ชื่อไฟล์']));
+  var ext = (/\.([A-Za-z0-9]{2,5})$/.exec(String(row['ชื่อไฟล์'])) || [])[1];
+  return { name: String(row['ชื่อไฟล์']), b64: Utilities.base64Encode(blob.getBytes()), mime: RD_DOC_MIME[String(ext || '').toLowerCase()] || 'application/octet-stream' };
+}
+
+function apiRdBoard(token) {
+  var u = requireRd_(token, false);
+  rdViewLog_(u);
+  var users = usersNow_() || {};
+  var people = Object.keys(users).map(function (k) { return users[k]; })
+    .filter(function (x) { return x.active && rdLevel_({ role: x.role, perms: x.perms }) === 'edit'; })   // ตัวเลือกผู้รับผิดชอบ = คนที่แก้ได้ ไม่รวมผู้บริหารที่ดูอย่างเดียว
+    .map(function (x) { return x.name; }).filter(String).sort();
+  var board = {
+    level: u.rd, today: rdToday_(), opts: RD_OPTS, people: people,
+    projects: rdRead_(SHEET_RDPROJ), tasks: rdRead_(SHEET_RDTASK), labs: rdRead_(SHEET_RDLAB), stds: rdRead_(SHEET_RDSTD), exps: rdRead_(SHEET_RDEXP), files: rdRead_(SHEET_RDFILE).map(rdFilePublic_)
+  };
+  return u.rd === 'tv' ? rdBoardForTv_(board) : board;
+}
+
+/** เตือนที่กระดิ่ง: งานย่อย/โปรเจคที่เลยกำหนดและเป็นของเรา · Lab ที่ส่งแล้วแต่เลยกำหนดผล (ของโปรเจคเรา หรือเราบันทึกเอง)
+    key มีวันกำหนดอยู่ด้วย — เลื่อนกำหนดแล้วเตือนใหม่ เหมือนงานเลยกำหนดของใบแจ้งซ่อม */
+function apiRdAlerts(token) {
+  var u = requireRd_(token, false);
+  var me = String(u.name || '').trim(), today = rdToday_(), out = [];
+  if (!me) return out;
+  var projs = rdRead_(SHEET_RDPROJ), mine = {};
+  projs.forEach(function (p) {
+    var own = String(p['ผู้รับผิดชอบ']).trim() === me;
+    if (own) mine[String(p['รหัสโปรเจค'])] = true;
+    var due = String(p['กำหนดเสร็จ'] || '');
+    if (own && due && due < today && ['เสร็จ', 'ยกเลิก'].indexOf(p['สถานะ']) < 0)
+      out.push({ key: 'p:' + p['รหัสโปรเจค'] + ':' + due, th: 'โปรเจคเลยกำหนด — ' + p['ชื่อโปรเจค'], en: 'Project overdue — ' + p['ชื่อโปรเจค'] });
+  });
+  rdRead_(SHEET_RDTASK).forEach(function (t) {
+    var due = String(t['กำหนดเสร็จ'] || '');
+    var who = String(t['ผู้รับผิดชอบ']).trim();
+    if ((who ? who === me : mine[String(t['รหัสโปรเจค'])]) && due && due < today && t['สถานะ'] !== 'เสร็จ')
+      out.push({ key: 't:' + t['รหัสงาน'] + ':' + due, th: 'งานเลยกำหนด — ' + t['ชื่องาน'], en: 'Task overdue — ' + t['ชื่องาน'] });
+  });
+  rdRead_(SHEET_RDLAB).forEach(function (l) {
+    var due = String(l['กำหนดผล'] || '');
+    if (l['สถานะ'] === 'ส่งแล้ว' && due && due < today && (mine[String(l['รหัสโปรเจค'])] || String(l['ผู้บันทึก']).trim() === me))
+      out.push({ key: 'l:' + l['รหัสตัวอย่าง'] + ':' + due, th: 'ผล Lab เลยกำหนด — ' + l['รหัสตัวอย่าง'] + ' (' + l['Lab'] + ')', en: 'Lab result overdue — ' + l['รหัสตัวอย่าง'] + ' (' + l['Lab'] + ')' });
+  });
+  return out;
 }
 
 /** ค่าที่หน้าเว็บส่งมาเป็นแค่ข้อความ เชื่อไม่ได้ — ตรวจกับชีตแล้วสร้างค่าที่จะเก็บเอง
@@ -2148,6 +3217,17 @@ function partsText_(items) {
    อยู่แล้ว ขาดข้อเดียวคือ "เพราะอะไร" จึงบังคับกรอกเหตุผลแล้วเขียนลงคอลัมน์การกระทำของ Audit */
 var BACKDATE_FIELDS = ['started_at', 'completed_at'];
 
+/* เลื่อน/เปลี่ยนวัน "กำหนดเสร็จ" ของใบที่เคยมีกำหนดอยู่แล้ว ต้องมีเหตุผล — เก็บใน Audit ที่คอลัมน์การกระทำ (แบบเดียวกับลงเวลาย้อนหลัง)
+   ISO ต้องย้อนถามได้ว่าทำไมกำหนดขยับ · ใบที่ยังไม่เคยมีกำหนด (ตั้งครั้งแรก) ไม่ต้องมีเหตุผล · เทียบระดับนาที เพราะช่องวันที่ของหน้าเว็บตัดวินาที */
+var DUE_ACTION = 'เลื่อนกำหนดเสร็จ';
+var BACK_ACTION = 'เลื่อนกำหนดรับคืน';      // กำหนดรับคืนของงานส่งซ่อมนอก (expect_back) — กติกาเดียวกัน เทียบระดับ "วัน" เพราะช่องเป็นวันที่ล้วน
+var DUE_REASON_MAX = 200;
+function dueReasonOf_(v) {
+  var w = String(v == null ? '' : v).replace(/[\u0000-\u001F]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (w.length > DUE_REASON_MAX) throw new Error('เหตุผลที่เลื่อนกำหนดยาวเกิน ' + DUE_REASON_MAX + ' ตัวอักษร');
+  return w;
+}
+
 /* ค่าเดียวที่ช่างตั้งเองได้ตอนส่งงานให้ฝ่ายผลิต — คำตัดสินอีกสองค่าต้องมาจากหน้าตรวจรับ */
 var VERIFY_PENDING = 'รอตรวจรับ';
 
@@ -2160,8 +3240,8 @@ function releaseMachine_(machine, ticketId, by, why) {
   if (!machine) return;
   /* เครื่องถูกสั่งหยุดตามแผน PM อยู่ — ปลดตรงนี้คือไปลบสถานะที่คนอื่นตั้งใจตั้งไว้ */
   var cur = machineStatus_()[machine];
-  if (cur && cur.status === MSTATUS_PLAN) {
-    Logger.log('ไม่ปลด ' + machine + ' เพราะกำลังหยุดตามแผน PM อยู่');
+  if (cur && (cur.status === MSTATUS_PLAN || cur.status === MSTATUS_PROD)) {     // หยุดตามแผน (PM หรือแผนผลิต) อยู่ — ปิดใบแจ้งซ่อมไม่ควรไปปลดให้เดิน
+    Logger.log('ไม่ปลด ' + machine + ' เพราะกำลังหยุดตามแผนอยู่ (' + cur.status + ')');
     return;
   }
   /* ยังมีใบอื่นที่บอกว่าเครื่องนี้หยุดอยู่ ปิดใบนี้ใบเดียวไม่ได้แปลว่าเครื่องเดินได้แล้ว
@@ -2267,7 +3347,9 @@ function apiUpdateTicket(token, ticketId, changes) {
     if (before && before.machine_down === MACHINE_DOWN_YES) backFrom = before.machine_name || '';
   }
 
+  var dueWhy = dueReasonOf_(changes && changes.due_reason), backWhy = dueReasonOf_(changes && changes.back_reason);
   var out = updateTicketInternal_(ticketId, changes, {
+    needDueReason: true, dueReason: dueWhy, backReason: backWhy,
     action: why ? 'ลงเวลาย้อนหลัง — ' + why : 'แก้ไขใบแจ้งซ่อม',
     who: user.name + ' (' + user.role + ')',    // Audit ต้องรู้ว่าใครเป็นคนแก้
     /* ส่งระดับสิทธิ์ลงไปตรวจตอนอ่านแถวแล้ว — ตรงนั้นที่เดียวที่รู้ว่าใบปิดไปหรือยัง
@@ -2320,12 +3402,16 @@ function apiBulkUpdate(token, ids, changes) {
   // ยกเลิกต้องมีเหตุผลรายใบ ซึ่งการเลือกทีละหลายใบให้ไม่ได้ ต้องเปิดทีละใบ
   if (safe.status === STATUS_CANCEL) throw new Error('ยกเลิกหลายใบพร้อมกันไม่ได้ — ต้องระบุเหตุผลรายใบ');
   if (!Object.keys(safe).length) throw new Error('ยังไม่ได้เลือกสิ่งที่จะแก้');
+  /* เปลี่ยนความสำคัญทำให้ server คิดกำหนดเสร็จใหม่ — ถือเป็นการเปลี่ยนกำหนด ต้องมีเหตุผลเหมือนแก้วันเอง (ตรวจก่อนเริ่มลูป ไม่ใช่ล้มทีละใบ) */
+  var dueWhy = dueReasonOf_(changes && changes.due_reason);
+  if ((safe.due_at || safe.priority) && !dueWhy) throw new Error('ต้องระบุเหตุผลที่เปลี่ยนวันกำหนดเสร็จ (การเปลี่ยนความสำคัญทำให้กำหนดเสร็จเปลี่ยนด้วย)');
 
   var done = [], failed = [];
   list.forEach(function (id) {
     try {
       updateTicketInternal_(id, safe, {
         action: 'แก้ไขหลายใบพร้อมกัน',
+        needDueReason: true, dueReason: dueWhy,
         who: user.name + ' (' + user.role + ')',
         quiet: true               // เมลรวมส่งทีเดียวท้ายสุด ไม่ใช่ใบละฉบับ
       });
@@ -2437,7 +3523,10 @@ var LOCK_MINUTES = 15;
 /* ADMIN เคยหลุดจากตารางนี้ทั้งที่ paramCanApprove_ อ้างถึง
    ผลคือใครที่ใส่บทบาท ADMIN ในชีตจะได้ RANK 0 คือต่ำกว่าช่าง แล้วทำอะไรไม่ได้เลย
    โดยไม่มี error บอกว่าเป็นเพราะบทบาทไม่มีในตาราง */
-var RANK = { TECH: 1, MT: 1, LEAD: 2, ENG: 2, ADMIN: 3 };   // MT = ช่างซ่อมบำรุง (TECH = ช่างเทคนิค)
+/* ระดับผู้บริหาร: GM = ผู้จัดการโรงงาน · DGM = รองผู้จัดการโรงงาน · DM = ผู้จัดการแผนก
+   RANK 3 เท่า ADMIN ทุกอย่าง → เข้าได้ทุกฟังก์ชัน (รวมตั้งค่า/ผู้ใช้และสิทธิ์) และอนุมัติได้ทุกเรื่อง (เลื่อนแผน PM · ล็อกแผนแม่บท · รับรองพารามิเตอร์)
+   ทุกจุดที่ต้องการ "ผู้อนุมัติ" ต้องเช็คด้วย RANK >= RANK.ADMIN (หรือ requireAuth_(token,'ADMIN')) ห้ามเทียบสตริง 'ADMIN' ตรง ๆ ไม่งั้นบทบาทเหล่านี้หลุด */
+var RANK = { TECH: 1, MT: 1, LEAD: 2, ENG: 2, ADMIN: 3, GM: 3, DGM: 3, DM: 3 };   // MT = ช่างซ่อมบำรุง (TECH = ช่างเทคนิค)
 
 /* ตำแหน่งคอลัมน์ในชีต Users (ตรงกับ US ของ Auth.gs) */
 var US = { EMAIL: 0, NAME: 1, ROLE: 2, ACTIVE: 3, PIN: 4, SALT: 5, FAILED: 6, LOCKED: 7,
@@ -2479,11 +3568,11 @@ function photoUrl_(v) {
 
    ขาถอดรหัสไม่ต้องแก้ — newBlob().getDataAsString() ใช้ UTF-8 อยู่แล้ว
    token เก่าที่ค้างในเครื่องยังใช้ได้ต่อ แค่ชื่อยังเป็น ?????? จนกว่าจะล็อกอินใหม่ */
-function signUser_(user, ttlSeconds) {
-  var body = Utilities.base64EncodeWebSafe(JSON.stringify({
-    e: user.email, n: user.name, r: user.role,
-    x: Date.now() + (ttlSeconds || 8 * 3600) * 1000
-  }), Utilities.Charset.UTF_8);
+var TV_TTL_SEC = 30 * 24 * 3600;   // เฉพาะบทบาท TV — อ่านอย่างเดียว และ verify_/requireAuth_ เช็คสถานะบัญชีสดทุกครั้ง
+function signUser_(user, ttlSeconds, fp) {
+  var payload = { e: user.email, n: user.name, r: user.role, x: Date.now() + (ttlSeconds || 8 * 3600) * 1000 };
+  if (fp) payload.s = fp;                     // ลายนิ้วมือของ salt PIN ตอนออก token — เปลี่ยน/รีเซ็ต PIN แล้ว token ที่ค้างไว้ต้องตก (requireAuth_/verify_)
+  var body = Utilities.base64EncodeWebSafe(JSON.stringify(payload), Utilities.Charset.UTF_8);
   return body + '.' + hmac_(body);
 }
 
@@ -2496,10 +3585,32 @@ function userFromToken_(token) {
     d = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
   } catch (e) { return null; }
   if (!d || Number(d.x) < Date.now()) return null;
-  return { email: d.e || '', name: d.n || '', role: String(d.r || 'TECH').toUpperCase() };
+  return { email: d.e || '', name: d.n || '', role: String(d.r || 'TECH').toUpperCase(), fp: String(d.s || '') };
 }
 
-function apiLogin(email, pin) {
+/** ลายนิ้วมือของ salt PIN (10 ตัวแรกของแฮช) — ไม่ใช่ salt จริง ย้อนกลับไม่ได้ ส่งเข้าแคช/token ได้ · ยังไม่ตั้ง PIN = ว่าง */
+function pinFp_(salt) { return salt ? sha256_('fp:' + String(salt)).slice(0, 10) : ''; }
+
+var KEEP_MAX_DAYS = 90, KEEP_DEFAULT_DAYS = 14;
+/** วันที่ให้ค้างล็อกอินได้ตามชีตตั้งค่า (0 = ปิดฟีเจอร์) — ค่าเพี้ยนใช้ค่าเริ่มต้น เกิน 90 ตัดเหลือ 90 */
+function keepDays_() {
+  var n = Number(cfg_('วันค้างล็อกอิน', KEEP_DEFAULT_DAYS));
+  if (isNaN(n) || n < 0) return KEEP_DEFAULT_DAYS;
+  return Math.min(Math.floor(n), KEEP_MAX_DAYS);
+}
+
+/** คำตอบของ apiLogin: อายุ token = TV 30 วัน · ติ๊กค้างล็อกอิน (และฟีเจอร์เปิดอยู่) = N วัน · ปกติ 8 ชม. */
+function loginOut_(user, keep, fp, firstTime) {
+  var days = keep === true && user.role !== 'TV' ? keepDays_() : 0, kept = days > 0;
+  var ttl = user.role === 'TV' ? TV_TTL_SEC : kept ? days * 86400 : 0;
+  if (kept) writeAudit_('เข้าสู่ระบบแบบค้างไว้ ' + days + ' วัน', '', [], user.name);
+  var out = { token: signUser_(user, ttl, fp), user: user, expiresInHours: ttl ? ttl / 3600 : 8 };
+  if (firstTime) out.firstTime = true;
+  if (kept) out.kept = true;
+  return out;
+}
+
+function apiLogin(email, pin, keep) {
   email = String(email || '').trim().toLowerCase();
   pin = String(pin || '').trim();
   if (!email || !pin) throw new Error('กรอกอีเมลและรหัส PIN');
@@ -2524,7 +3635,7 @@ function apiLogin(email, pin) {
     var user = {
       email: email,
       name: String(rows[i][US.NAME] || email),
-      role: String(rows[i][US.ROLE] || 'TECH').toUpperCase(),
+      role: roleOf_(rows[i][US.ROLE]),
       station: String(rows[i][US.STATION] || '').trim(),
       photo: photoUrl_(rows[i][US.PHOTO])
     };
@@ -2539,7 +3650,7 @@ function apiLogin(email, pin) {
       sh.getRange(i + 1, US.PIN + 1, 1, 2).setValues([[hashPin_(pin, newSalt), newSalt]]);
       sh.getRange(i + 1, US.FAILED + 1, 1, 2).setValues([[0, '']]);
       writeAudit_('ตั้ง PIN ครั้งแรก', '', [], user.name);
-      return { token: signUser_(user), user: user, firstTime: true, expiresInHours: 8 };
+      return loginOut_(user, keep, pinFp_(newSalt), true);
     }
 
     if (!safeEqual_(hashPin_(pin, salt), stored)) {
@@ -2553,7 +3664,7 @@ function apiLogin(email, pin) {
     }
 
     sh.getRange(i + 1, US.FAILED + 1, 1, 2).setValues([[0, '']]);
-    return { token: signUser_(user), user: user, expiresInHours: 8 };
+    return loginOut_(user, keep, pinFp_(salt), false);
   }
 
   Utilities.sleep(700);
@@ -2578,14 +3689,28 @@ function pinTooWeak_(pin) {
   return '';
 }
 
+/** ฟังก์ชันระดับบนที่ชื่อไม่ลงท้าย _ หน้าเว็บเรียกผ่าน google.script.run ได้เลยโดยไม่ต้องมี token
+    งานของเจ้าของระบบ (ล้าง PIN, setup, ลบแผน PM ...) จึงต้องเช็คว่ารันจาก editor จริง
+    ผู้เข้าเว็บแบบไม่ล็อกอินได้อีเมลว่าง → ไม่ตรงกับเจ้าของ → ถูกปฏิเสธ
+    (ฟังก์ชันที่ trigger เรียก ห้ามใส่ — trigger ไม่มีผู้ใช้ปัจจุบัน) */
+function ownerOnly_() {
+  if (typeof Session === 'undefined' || !Session.getActiveUser || !Session.getEffectiveUser) return;
+  var me = Session.getActiveUser().getEmail();
+  if (!me || me !== Session.getEffectiveUser().getEmail()) {
+    throw new Error('คำสั่งนี้รันได้เฉพาะเจ้าของสคริปต์จาก Apps Script editor');
+  }
+}
+
 /** ทางออกฉุกเฉิน: รันจาก Apps Script editor เพื่อล้าง PIN ให้ตั้งใหม่ */
 function resetPin(email) {
+  ownerOnly_();
   var sh = sheet_(SHEET_USERS);
   var rows = sh.getDataRange().getValues();
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][US.EMAIL]).trim().toLowerCase() === String(email).trim().toLowerCase()) {
       sh.getRange(i + 1, US.PIN + 1, 1, 4).setValues([['', '', 0, '']]);
-      Logger.log('ล้าง PIN ของ ' + email + ' แล้ว — เข้าครั้งหน้าจะเป็นการตั้ง PIN ใหม่');
+      clearCache();                                // ตัด token ที่ค้างไว้ของคนนี้ทันที (ไม่รอแคชรายชื่อหมดอายุ)
+      Logger.log('ล้าง PIN ของ ' + email + ' แล้ว — เข้าครั้งหน้าจะเป็นการตั้ง PIN ใหม่ และทุกเครื่องที่ค้างล็อกอินไว้จะหลุด');
       return 'ล้าง PIN แล้ว';
     }
   }
@@ -2593,9 +3718,16 @@ function resetPin(email) {
   return 'ไม่พบอีเมล';
 }
 
+/** แม่แบบฟอร์ม KPI Report (base64 ของ .xlsx — ข้อมูลอยู่ใน KpiTemplate.gs) ให้หน้าเว็บเติมตัวเลขแล้วส่งออก · หัวหน้างานขึ้นไป · TV เรียกไม่ได้ (ไม่ใส่ readOnlyOk) */
+function apiKpiTemplate(token) {
+  requireAuth_(token, 'LEAD');
+  if (typeof KPI_TPL_B64 === 'undefined' || !KPI_TPL_B64) throw new Error('ยังไม่ได้ติดตั้งแม่แบบ KPI Report (gas/KpiTemplate.gs)');
+  return { b64: KPI_TPL_B64 };
+}
+
 /** ให้หน้าเว็บเช็คได้ว่า token ยังไม่หมดอายุ */
 function apiCheckToken(token) {
-  var u = userFromToken_(token);
+  var u = verify_(token) ? userFromToken_(token) : null;
   return u ? { valid: true, user: u } : { valid: false };
 }
 
@@ -2662,6 +3794,76 @@ function apiSetPM(token, year, month, data) {
   }
 }
 
+/* ═══════════ หมายเหตุของ KPI ที่ไม่บรรลุเป้าหมาย (รายเดือน) ═══════════
+   ฟอร์ม KPI Report ของ DCC ต้องมี 3 หัวข้อต่อชีต: 1) Cause (สาเหตุ) · 2) Corrective Action (การแก้ไข) · 3) Preventive Action (การป้องกัน)
+   เดิมระบบเว้นว่างไว้ ทุกเดือนที่ส่งออกต้องไปพิมพ์ใหม่ในไฟล์ — เก็บในระบบแทน แล้วตอน Export ลงช่องให้เอง
+   1 แถว = 1 เดือน × 1 KPI (breakdown/open/pm/repeat = 4 ชีตของฟอร์ม) × 3 หัวข้อ · ครบสามช่องว่าง = ลบแถว
+   อ่านได้ทุกคนที่ล็อกอิน (DCC ดูได้ ไม่ใช่ TV) · เขียนได้หัวหน้างานขึ้นไป
+   ผู้บันทึกมาจากบัญชีที่ล็อกอิน (ฝั่ง server) ไม่ใช่ค่าที่หน้าเว็บส่งมา
+   คอลัมน์ "การแก้ไข/การป้องกัน" เพิ่มทีหลัง จึงอยู่ต่อท้ายสุด (ห้ามขยับคอลัมน์เดิม) */
+var SHEET_KPINOTE = 'สาเหตุ KPI';
+var KPINOTE_HEAD  = ['ปี', 'เดือน', 'KPI', 'สาเหตุ', 'ผู้บันทึก', 'เวลา', 'การแก้ไข', 'การป้องกัน'];
+var KPINOTE_KEYS  = ['breakdown', 'open', 'pm', 'repeat'];
+var KPINOTE_FIELDS = [['cause', 'สาเหตุ'], ['fix', 'การแก้ไข'], ['prevent', 'การป้องกัน']];   // [ชื่อที่ส่งกับหน้าเว็บ, ชื่อคอลัมน์]
+var KPINOTE_MAX   = 400;
+
+/** { 'MM': { kpi: { cause, fix, prevent, by, at } } } ของปีที่ขอ */
+function apiKpiNotes(token, year) {
+  requireAuth_(token, undefined, true);
+  var y = Number(year), out = {};
+  partsRead_(SHEET_KPINOTE).forEach(function (r) {
+    var k = String(r['KPI'] || '').trim();
+    if (Number(r['ปี']) !== y || KPINOTE_KEYS.indexOf(k) < 0) return;
+    var mm = ('0' + Number(r['เดือน'])).slice(-2);
+    var o = { by: String(r['ผู้บันทึก'] || ''), at: String(r['เวลา'] || '') };
+    KPINOTE_FIELDS.forEach(function (f) { o[f[0]] = String(r[f[1]] || ''); });   // ชีตเก่าที่ยังไม่มีคอลัมน์ใหม่ = ว่าง
+    (out[mm] || (out[mm] = {}))[k] = o;
+  });
+  return out;
+}
+
+/** note = { cause, fix, prevent } — ส่งครบสามช่องทุกครั้ง (ช่องที่ไม่ส่ง = ว่าง) · คืน note ที่ทำความสะอาดแล้วให้หน้าเว็บใช้แทนค่าที่พิมพ์ */
+function apiKpiNoteSet(token, year, month, key, note) {
+  var u = requireAuth_(token, 'LEAD');
+  var y = Number(year), m = Number(month), k = String(key || '');
+  if (!(y >= 2000 && y <= 2200 && y === Math.floor(y)) || !(m >= 1 && m <= 12 && m === Math.floor(m))) throw new Error('ปีหรือเดือนไม่ถูกต้อง');
+  if (KPINOTE_KEYS.indexOf(k) < 0) throw new Error('ไม่รู้จัก KPI นี้');
+  note = note || {};
+  var clean = {}, empty = true;
+  KPINOTE_FIELDS.forEach(function (f) {
+    var s = String(note[f[0]] == null ? '' : note[f[0]]).replace(/\s+/g, ' ').trim();
+    if (s.length > KPINOTE_MAX) throw new Error(f[1] + 'ยาวเกิน ' + KPINOTE_MAX + ' ตัวอักษร — ช่องในฟอร์มมีไม่กี่บรรทัด สรุปให้สั้นลง');
+    if (s) empty = false;
+    clean[f[0]] = s;
+  });
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    partSheet_(SHEET_KPINOTE, KPINOTE_HEAD);          // ระบบเก่าที่ยังไม่รัน upgradeSheet() ก็ใช้ได้ทันที (เติมคอลัมน์ใหม่ให้เอง)
+    var sh = sheet_(SHEET_KPINOTE), n = sh.getLastRow() - 1;
+    var keys = n > 0 ? sh.getRange(2, 1, n, 3).getValues() : [], at = -1;
+    for (var i = 0; i < keys.length; i++) {
+      if (Number(keys[i][0]) === y && Number(keys[i][1]) === m && String(keys[i][2]).trim() === k) { at = i + 2; break; }
+    }
+    var mm = ('0' + m).slice(-2);
+    var old = at > 0 ? sh.getRange(at, 1, 1, KPINOTE_HEAD.length).getValues()[0] : [];
+    var before = { cause: String(old[3] || ''), fix: String(old[6] || ''), prevent: String(old[7] || '') };
+    if (empty) {
+      if (at > 0) sh.deleteRow(at);
+    } else {
+      var vals = [String(y), mm, k, deFormula_(clean.cause), deFormula_(String(u.name || u.email || '')), new Date().toISOString(), deFormula_(clean.fix), deFormula_(clean.prevent)];
+      if (at > 0) sh.getRange(at, 1, 1, vals.length).setValues([vals]); else sh.appendRow(vals);
+    }
+    SpreadsheetApp.flush();
+    var diffs = KPINOTE_FIELDS.filter(function (f) { return before[f[0]] !== clean[f[0]]; })
+      .map(function (f) { return { field: f[1], oldValue: before[f[0]], newValue: clean[f[0]] }; });
+    if (diffs.length) writeAudit_('หมายเหตุ KPI ' + k, y + '-' + mm, diffs, u.name);
+    return { ok: true, note: clean };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /* ─────────── แผน PM อัตโนมัติ ─────────── */
 
 /* ═══════════ งาน PM ไม่ใช่ใบแจ้งซ่อม ═══════════
@@ -2698,6 +3900,7 @@ function apiSetPM(token, year, month, data) {
  * @param {string} task    ชื่องาน PM ให้ตรงกับในชีตแผน
  */
 function removePlannedPm(machine, task) {
+  ownerOnly_();
   var pack = pmRows_(), i = pmIdx_(pack.head);
   var mc = canonical_(machine), tk = String(task || '').trim();
   if (!mc || !tk) return 'ต้องระบุชื่อเครื่องจักรและชื่องาน PM';
@@ -2769,7 +3972,7 @@ function apiPmMakeTicket(token, id, payload) {
 }
 
 function apiGetPMPlan(token) {
-  requireAuth_(token);
+  requireAuth_(token, undefined, true);
   var today = new Date();
   return readSheet_(SHEET_PMPLAN)
     .filter(function (r) { return r['เครื่องจักร'] && isActive_(r['ใช้งาน']); })
@@ -2805,7 +4008,14 @@ function apiGetPMPlan(token) {
 var SHEET_PMCAL = 'ตาราง PM';
 var PMCAL_HEAD = ['รหัส', 'เครื่องจักร', 'งาน PM', 'วันที่วางแผน', 'วันที่ทำจริง', 'สถานะ',
                   'ผู้รับผิดชอบ', 'เลขที่ใบแจ้งซ่อม', 'ชดเชยจากวันที่', 'เหตุผลที่เลื่อน', 'หมายเหตุ',
-                  'ประเภทงาน', 'ชั่วโมงที่วางแผน'];
+                  'ประเภทงาน', 'ชั่วโมงที่วางแผน',
+                  // ── คำขอเลื่อนที่รอผู้จัดการอนุมัติ (ต่อท้ายเสมอ ตามกฎ "ห้ามขยับคอลัมน์เดิม") ──
+                  'วันที่ขอเลื่อนไป', 'ผู้ขอเลื่อน', 'เวลาที่ขอเลื่อน', 'ผู้อนุมัติ', 'เวลาอนุมัติ',
+                  'เหตุผลที่ไม่อนุมัติ',
+                  // ── วันที่ตามแผนแม่บท: เขียนตอนล็อกปีแล้วไม่แก้อีก (ดู pmMasterBuild_) ──
+                  'วันที่ตามแผนแม่บท',
+                  // ความถี่ตามฟอร์ม FM-MT-02 (1 สัปดาห์ … 1 ปี) — เขียนพร้อมวันแม่บท ไม่แก้อีก
+                  'ความถี่แผนแม่บท'];
 
 /* ═══════════ งานที่วางแผนไว้ — ไม่ใช่แค่ PM ตามรอบ ═══════════
    ชีต "แผนงานซ่อมบำรุง" ใน Excel เดิมมีงานอีกชนิดที่ระบบมองไม่เห็นเลย — งานที่หัวหน้า
@@ -2826,7 +4036,12 @@ var PM_DOING   = 'กำลังทำ';
 var PM_DONE    = 'เสร็จแล้ว';
 var PM_MOVED   = 'เลื่อน';
 var PM_SKIP    = 'ยกเลิก';
-var PM_STATUS  = [PM_PLANNED, PM_DOING, PM_DONE, PM_MOVED, PM_SKIP];
+/* "รออนุมัติเลื่อน" = มีคนยื่นคำขอ แต่แผนยังไม่ขยับ — ต้องรอผู้จัดการ (ADMIN) กดอนุมัติ
+   ต่างจาก "เลื่อน" ที่คือแผนที่ย้ายจริงแล้ว จึงต้องเป็นคนละสถานะ ไม่ใช่ธงเสริมของ PM_PLANNED
+   ไม่งั้นปฏิทิน/Compliance จะนับคำขอที่ยังไม่อนุมัติเป็นแผนที่ยังทำได้ตามปกติ */
+var PM_PENDING = 'รออนุมัติเลื่อน';
+var PM_STATUS  = [PM_PLANNED, PM_DOING, PM_DONE, PM_MOVED, PM_SKIP, PM_PENDING];
+var PM_PENDING_MAX = 50;   // คิวที่ส่งให้ผู้จัดการดูต่อครั้ง — เกินนี้บอกจำนวนจริงไว้ ไม่ตัดหายเงียบ
 
 function pmCalSheet_() {
   var ss = ss_();
@@ -2837,6 +4052,10 @@ function pmCalSheet_() {
       .setFontWeight('bold').setBackground('#e8fbf1');
     sh.setFrozenRows(1);
   }
+  /* ชีตที่ติดตั้งมาก่อนมีระบบอนุมัติยังมี 13 คอลัมน์ — เติมหัวที่ขาดต่อท้ายให้เองตอนแตะครั้งแรก
+     ไม่ต้องรอเจ้าของระบบไปรัน upgradeSheet() ก่อน ไม่งั้นคนกดเลื่อนจะเจอ error จาก getRange(row, 0)
+     ซึ่งอ่านไม่รู้เรื่อง (การเติมหัวไม่ได้แตะข้อมูลเดิมแม้แถวเดียว) */
+  if (sh.getLastColumn() < PMCAL_HEAD.length) addMissingCols_(SHEET_PMCAL, PMCAL_HEAD);
   return sh;
 }
 
@@ -2857,23 +4076,45 @@ function pmIdx_(head) {
 function pmObj_(r, i) {
   var planned = toDate_(r[i['วันที่วางแผน']]);
   var actual  = toDate_(r[i['วันที่ทำจริง']]);
+  var reqAt   = toDate_(r[i['เวลาที่ขอเลื่อน']]);
+  var appAt   = toDate_(r[i['เวลาอนุมัติ']]);
   return {
     id: String(r[i['รหัส']] || ''),
     machine: canonical_(r[i['เครื่องจักร']]),
     task: String(r[i['งาน PM']] || ''),
     planned: planned ? dayKey_(planned) : '',
-    actual: actual ? dayKey_(actual) : '',
+    /* วันที่ทำจริงมีความหมายเฉพาะแถวที่ "เสร็จแล้ว" — แถวที่เคยกดเสร็จแล้วถูกย้อนสถานะ/ยกเลิก
+       ยังมีวันที่เก่าค้างอยู่ในชีต ถ้าปล่อยผ่านจะโผล่ในไทม์ไลน์เป็น "ทำ PM เสร็จ" ทั้งที่แถวนั้นยกเลิกไปแล้ว */
+    actual: actual && String(r[i['สถานะ']] || PM_PLANNED) === PM_DONE ? dayKey_(actual) : '',
     status: String(r[i['สถานะ']] || PM_PLANNED),
     owner: String(r[i['ผู้รับผิดชอบ']] || ''),
     ticketId: String(r[i['เลขที่ใบแจ้งซ่อม']] || ''),
-    movedFrom: (function () { var d = toDate_(r[i['ชดเชยจากวันที่']]); return d ? dayKey_(d) : ''; })(),
+    movedFrom: pmDay_(r[i['ชดเชยจากวันที่']]),
     reason: String(r[i['เหตุผลที่เลื่อน']] || ''),
     note: String(r[i['หมายเหตุ']] || ''),
     // สองช่องนี้เพิ่งมี แถวเก่าจึงว่าง — ให้ถือว่าเป็น PM ตามรอบไว้ก่อน ซึ่งเป็นของจริงของแถวเก่าทั้งหมด
     kind: String(r[i['ประเภทงาน']] || PM_KIND_DEFAULT),
-    hours: Number(r[i['ชั่วโมงที่วางแผน']]) || 0
+    hours: Number(r[i['ชั่วโมงที่วางแผน']]) || 0,
+    // ── คำขอเลื่อน (ว่าง = ไม่เคยมีคำขอ) ──
+    reqDate: pmDay_(r[i['วันที่ขอเลื่อนไป']]),
+    reqBy: String(r[i['ผู้ขอเลื่อน']] || ''),
+    /* ใช้ thDate_ ตัวเดิมของระบบ (dd/MM/พ.ศ. HH:mm) — ไม่ต้องมีตัวจัดรูปแบบเพิ่มอีกตัว */
+    reqAt: reqAt ? thDate_(reqAt) : '',
+    approver: String(r[i['ผู้อนุมัติ']] || ''),
+    approvedAt: appAt ? thDate_(appAt) : '',
+    rejectReason: String(r[i['เหตุผลที่ไม่อนุมัติ']] || ''),
+    // ว่าง = ไม่อยู่ในแผนแม่บท (แถวก่อนมีระบบ หรือเพิ่มหลังล็อกปี) ชีตเก่าที่ยังไม่มีคอลัมน์ index = -1 อ่านได้ undefined
+    master: pmDay_(r[i['วันที่ตามแผนแม่บท']]),
+    freq: String(r[i['ความถี่แผนแม่บท']] || '')
   };
 }
+
+/** วันที่ในชีต -> 'YYYY-MM-DD' หรือ '' (ช่องที่ยังไม่มีคอลัมน์ index = -1 อ่านได้ undefined) */
+function pmDay_(v) {
+  var d = toDate_(v);
+  return d ? dayKey_(d) : '';
+}
+
 
 /** ออกตารางล่วงหน้าจากชีต "แผน PM" — ครั้งที่มีอยู่แล้วในวันเดียวกันจะถูกข้าม รันซ้ำได้ */
 function apiPmBuildSchedule(token, months) {
@@ -2903,10 +4144,13 @@ function pmBuildSchedule_(months, who) {
   if (!plan.length) return { created: 0, skipped: [] };
 
   var pack = pmRows_(), i = pmIdx_(pack.head);
-  var seen = {}, maxSeq = 0;
+  var seen = {}, maxSeq = 0, latest = {}, locked = pmLockedYears_(), covered = {};
   pack.rows.forEach(function (r) {
     var o = pmObj_(r, i);
     seen[o.machine + '|' + o.task + '|' + o.planned] = true;
+    if (pmInLockedMaster_(o, locked)) covered[o.machine + '|' + String(o.task).trim()] = true;
+    var sk = o.machine + '|' + String(o.task).trim();
+    if (o.planned && (!latest[sk] || o.planned > latest[sk])) latest[sk] = o.planned;   // วันล่าสุดที่เคยวางแผนไว้ของแผนนี้
     var m = /^PM-(\d+)$/.exec(o.id);
     if (m) maxSeq = Math.max(maxSeq, Number(m[1]));
   });
@@ -2940,16 +4184,36 @@ function pmBuildSchedule_(months, who) {
     var owner = String(r['ผู้รับผิดชอบ'] || '');
     var kind = String(r['ประเภทงาน'] || PM_KIND_DEFAULT);
     var hours = Number(r['ชั่วโมงที่วางแผน']) || 0;
+    /* จุดเริ่มนับต้องนิ่ง ไม่ขยับตามวันที่กดกาง — ของเดิมแผนที่ "ทำครั้งล่าสุด" ว่างหรือเก่ากว่ารอบ
+       เริ่มนับจาก "วันนี้" ทุกครั้ง ทริกเกอร์รายวันเลยเปิดชุดรายสัปดาห์ใหม่ทุกเช้า (1,8,15 แล้ว 2,9,16 ...)
+       ตัวกันซ้ำเทียบเฉพาะวันที่ตรงกันเป๊ะ จึงไม่เห็นว่าเป็นงานเดียวกันที่ซ้อนกัน
+       ให้ต่อจากครั้งที่ใหม่สุดของแผนนี้ในปฏิทิน (หรือวันที่ทำล่าสุด ถ้าใหม่กว่า) */
     var last = toDate_(r['ทำครั้งล่าสุด']);
-    var next = last ? new Date(last.getTime() + cycle * 864e5) : new Date(today.getTime());
+    var prev = latest[machine + '|' + task.trim()];
+    var from = prev && (!last || new Date(prev) > last) ? new Date(prev) : last;
+    var next = from ? new Date(from.getTime() + cycle * 864e5) : new Date(today.getTime());
     if (next < today) next = new Date(today.getTime());   // ค้างมานาน ให้เริ่มนับจากวันนี้ ไม่ใช่ถมย้อนหลังเป็นร้อยแถว
 
     while (next <= limit) {
       var key = machine + '|' + task + '|' + dayKey_(next);
-      if (!seen[key]) {
+      /* ปีที่ล็อกแผนแม่บทแล้ว งานที่อยู่ในแผนแม่บทมีครบทั้งปีอยู่แล้ว — เติมเองจะกลายเป็นครั้งซ้อนที่ไม่ตรงสัปดาห์แม่บท
+         ส่วนงานที่เพิ่มกลางปี (ไม่อยู่ในแผนแม่บท) ยังกางได้ตามเดิม และจะแสดงเป็น "นอกแผนแม่บท" */
+      if (!seen[key] && !(locked[dayKey_(next).slice(0, 4)] && covered[machine + '|' + task.trim()])) {
         seen[key] = true;
-        out.push([ 'PM-' + (++maxSeq), machine, task, new Date(next.getTime()), '',
-                   PM_PLANNED, owner, '', '', '', '', kind, hours ]);
+        /* สร้างแถวจากหัวตารางจริง ไม่เขียน array ตรง ๆ อีกต่อไป
+           ของเดิมฮาร์ดโค้ดได้ 13 ช่อง ซึ่งพอเพิ่มคอลัมน์อนุมัติเลื่อนแล้ว
+           setValues จะทั้งสั้นกว่าช่วงที่ระบุ (Apps Script โยน error) หรือเขียนผิดช่องเงียบ ๆ */
+        var row = [];
+        PMCAL_HEAD.forEach(function () { row.push(''); });
+        row[i['รหัส']] = 'PM-' + (++maxSeq);
+        row[i['เครื่องจักร']] = machine;
+        row[i['งาน PM']] = task;
+        row[i['วันที่วางแผน']] = new Date(next.getTime());
+        row[i['สถานะ']] = PM_PLANNED;
+        row[i['ผู้รับผิดชอบ']] = owner;
+        if (i['ประเภทงาน'] > -1) row[i['ประเภทงาน']] = kind;
+        if (i['ชั่วโมงที่วางแผน'] > -1) row[i['ชั่วโมงที่วางแผน']] = hours;
+        out.push(row);
       }
       next = new Date(next.getTime() + cycle * 864e5);
     }
@@ -2991,20 +4255,27 @@ function pmBuildSchedule_(months, who) {
 
 /** รายการของเดือนที่เลือก + สรุป Compliance ของเดือนนั้น */
 function apiPmCalendar(token, year, month) {
-  requireAuth_(token);
+  var viewer = requireAuth_(token, undefined, true);
+  var canApprove = pmCanApprove_(viewer);
   var pack = pmRows_(), i = pmIdx_(pack.head);
   var key = Utilities.formatString('%04d-%02d', Number(year), Number(month));
 
-  var items = [], machines = {};
+  var items = [], machines = {}, pending = [];
   pack.rows.forEach(function (r) {
     var o = pmObj_(r, i);
     if (!o.planned) return;
     machines[o.machine] = true;
     if (o.planned.slice(0, 7) === key) items.push(o);
+    /* คำขอเลื่อนค้างอยู่นอกเดือนที่เปิดดูได้ — แผนของอีก 3 เดือนข้างหน้าต้องอนุมัติได้
+       โดยไม่ต้องกด ‹ › ไล่หาเอง จึงส่งคิวทั้งหมดมาให้เฉพาะคนที่อนุมัติได้ (ช่างไม่ต้องเห็น) */
+    if (canApprove && o.status === PM_PENDING && canApproveMachine_(viewer, o.machine)) pending.push(o);
   });
 
   items.sort(function (a, b) {
     return a.planned.localeCompare(b.planned) || a.machine.localeCompare(b.machine);
+  });
+  pending.sort(function (a, b) {
+    return (a.reqDate || '').localeCompare(b.reqDate || '') || a.machine.localeCompare(b.machine);
   });
 
   var done = items.filter(function (x) { return x.status === PM_DONE; });
@@ -3017,6 +4288,11 @@ function apiPmCalendar(token, year, month) {
     machines: Object.keys(machines).sort(),
     statuses: PM_STATUS,
     kinds: PM_KINDS,
+    lockedYears: (function () { try { return Object.keys(pmLockedYears_()).sort(); } catch (e) { return []; } })(),
+    // หน้าจอถามสิทธิ์อนุมัติจาก server ไม่ใช่จากบทบาทของตัวเอง — ส่วนกลางที่เดียว
+    canApprove: canApprove,
+    pending: canApprove ? pending.slice(0, PM_PENDING_MAX) : [],
+    pendingTotal: canApprove ? pending.length : 0,
     // ส่งเฉพาะวันหยุดของเดือนที่กำลังดู ไม่ต้องลากทั้งปีข้ามสายมาให้หน้าเว็บกรองเอง
     holidays: holidaysOfMonth_(key),
     workSaturday: String(cfg_('ทำงานวันเสาร์', 'ไม่')).trim() === 'ใช่',
@@ -3050,17 +4326,28 @@ function apiPmUpdate(token, id, changes) {
 
   var pack = pmRows_(), i = pmIdx_(pack.head);
   var row = pmFindRow_(pack, i, id);
+  var cur = pmObj_(pack.rows[row - 2], i);
+  /* รายการที่รออนุมัติเลื่อนห้ามแก้สถานะ — ถ้าปลอยให้กด "เสร็จแล้ว" ทับ
+     คำขอจะหายไปโดยไม่มีใครอนุมัติ และตัวเลข Compliance จะขยับโดยไม่มีร่องรอย */
+  if (cur.status === PM_PENDING) throw new Error('รายการนี้รอผู้จัดการอนุมัติการเลื่อน — ต้องอนุมัติหรือตีกลับก่อนจึงจะแก้ได้');
   var sh = pack.sheet;
 
   var status = String(changes.status || '');
   if (status && PM_STATUS.indexOf(status) === -1) throw new Error('สถานะไม่ถูกต้อง');
+  if (status === PM_SKIP) throw new Error('การยกเลิกแผนต้องใช้ปุ่มยกเลิกแผน เพื่อให้มีเหตุผลกำกับ');
   if (status === PM_MOVED) throw new Error('การเลื่อนแผนต้องใช้ปุ่มเลื่อนแผน เพื่อให้มีรายการชดเชยด้วย');
+  if (status === PM_PENDING) throw new Error('ตั้งสถานะเป็น "รออนุมัติเลื่อน" เองไม่ได้ — ต้องใช้ปุ่มเลื่อนแผน');
 
   if (status) {
     sh.getRange(row, i['สถานะ'] + 1).setValue(status);
     // กดเสร็จแล้วแต่ไม่ได้ระบุวันที่ทำจริง = ทำวันนี้ ไม่ใช่ทำตามวันที่วางแผน
     if (status === PM_DONE && !changes.actual && !pack.rows[row - 2][i['วันที่ทำจริง']]) {
       sh.getRange(row, i['วันที่ทำจริง'] + 1).setValue(new Date());
+    }
+    /* ย้อนจาก "เสร็จแล้ว" เป็นสถานะอื่น = ยังไม่ได้ทำ ต้องล้างวันที่ทำจริงทิ้ง
+       ไม่งั้นวันที่เก่าค้างอยู่ แล้วพอกด "เสร็จแล้ว" อีกครั้ง ระบบเห็นว่ามีวันที่อยู่แล้วเลยไม่ใส่วันนี้ให้ */
+    if (status !== PM_DONE && !changes.actual && pack.rows[row - 2][i['วันที่ทำจริง']]) {
+      sh.getRange(row, i['วันที่ทำจริง'] + 1).setValue('');
     }
   }
   if (changes.actual) sh.getRange(row, i['วันที่ทำจริง'] + 1).setValue(new Date(changes.actual));
@@ -3107,21 +4394,109 @@ function touchPlanLastDone_(machine, task, when) {
   }
 }
 
-/** เลื่อนแผน — ปิดครั้งเดิมเป็น "เลื่อน" แล้วออกครั้งชดเชยในวันใหม่
-    เก็บทั้งสองแถวไว้ จะได้ตอบผู้จัดการได้ว่าเลื่อนไปกี่ครั้ง เพราะอะไร */
+/* เลื่อนกำหนดของแผน PM — ตั้งแต่ 2026-11-16 ไม่ได้ทำทันทีทุกกรณีอีกแล้ว
+   "เลื่อน" คือการเอางานที่วางแผนไว้ทั้งเดือนออกไปข้างหน้า ถ้าหัวหน้าซ่อมบำรุงคนเดียวตัดสินได้
+   ผู้จัดการจะเห็น Compliance ตกทีหลังโดยไม่รู้ว่าใครเลื่อน เพราะอะไร ระบบจึงแยกเป็นสองจังหวะ
+
+   1) คนที่อนุมัติไม่ได้ (ช่าง/หัวหน้า/วิศวกร) → **ยื่นคำขอ**: แถวเดิมเป็น "รออนุมัติเลื่อน"
+      วันที่วางแผนยังไม่ขยับ เก็บวันที่ขอ/เหตุผล/ชื่อผู้ขอไว้ให้ผู้จัดการเห็นที่หน้างาน
+   2) ผู้จัดการ (ADMIN) → อนุมัติที่ apiPmApprove จึงจะย้ายจริง หรือกดเลื่อนเอง = อนุมัติในตัว
+      (บันทึกว่า "อนุมัติโดยตัวเอง") ไม่ให้ระบบขวางงานของคนที่มีสิทธิ์อยู่แล้ว
+
+   การอนุมัติ/ตีกลับอยู่ใน apiPmApprove / apiPmReject — ตัวเดียวที่เรียก pmApplyMove_ */
 function apiPmReschedule(token, id, newDate, reason) {
   var user = requireAuth_(token);
   var when = toDate_(newDate);
   if (!when) throw new Error('ต้องระบุวันที่ใหม่');
   reason = String(reason || '').trim();
   if (!reason) throw new Error('ต้องระบุเหตุผลที่เลื่อน — เป็นข้อมูลที่ผู้จัดการถามแน่นอน');
+  if (reason.length > 300) throw new Error('เหตุผลยาวเกิน 300 ตัวอักษร (ไม่เกิน 300)');
 
-  var pack = pmRows_(), i = pmIdx_(pack.head);
-  var row = pmFindRow_(pack, i, id);
+  /* ถือล็อกตั้งแต่ตรวจสถานะจนเขียนเสร็จ — คำขอสองครั้งพร้อมกันบนรายการเดียวกัน
+     อ่านสถานะ "วางแผนไว้" ทั้งคู่แล้วเขียนทับกันกลายเป็นคำขอซ้อนที่มีคนเห็นแค่ใบเดียว */
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var pack = pmRows_(), i = pmIdx_(pack.head);
+    var row = pmFindRow_(pack, i, id);
+    var old = pmObj_(pack.rows[row - 2], i);
+    if (old.status === PM_DONE) throw new Error('รายการนี้ทำเสร็จแล้ว เลื่อนไม่ได้');
+    if (old.status === PM_MOVED) throw new Error('รายการนี้ถูกเลื่อนไปแล้ว ให้ไปเลื่อนที่รายการชดเชยแทน');
+    if (old.status === PM_SKIP) throw new Error('รายการนี้ยกเลิกไปแล้ว เลื่อนไม่ได้');
+    if (old.status === PM_PENDING) throw new Error('รายการนี้มีคำขอเลื่อนรอผู้จัดการอนุมัติอยู่แล้ว — รออนุมัติหรือตีกลับก่อน');
+
+    if (pmCanApprove_(user)) {
+      var mv = pmApplyMove_(pack, i, row, when, reason);
+      pmStampApproval_(pack.sheet, i, row, user.name);
+      writeAudit_('เลื่อนแผน PM (อนุมัติโดยตัวเอง)', id + ' → ' + dayKey_(when) + ' (' + reason + ')', [], user.name);
+      return { ok: true, approved: true, newId: mv.newId };
+    }
+
+    /* คนที่อนุมัติไม่ได้ ยื่นคำขอได้เฉพาะรายการที่ยังไม่เริ่มทำ
+       รายการที่เริ่มทำแล้วถ้าตีกลับต้องกลับไปเป็น "วางแผนไว้" ซึ่งจะลบสถานะ "กำลังทำ" ทิ้ง
+       ให้ผู้จัดการเลื่อนเองแทน (เขาย้ายได้ทุกสถานะอยู่แล้ว) — ทางเดียว ไม่ต้องเก็บสถานะก่อนขอเพิ่ม */
+    if (old.status !== PM_PLANNED) throw new Error('รายการนี้เริ่มทำแล้ว — เลื่อนเองไม่ได้ ให้ผู้จัดการเลื่อนให้');
+
+    var sh = pack.sheet;
+    sh.getRange(row, i['สถานะ'] + 1).setValue(PM_PENDING);
+    sh.getRange(row, i['เหตุผลที่เลื่อน'] + 1).setValue(deFormula_(reason));
+    sh.getRange(row, i['วันที่ขอเลื่อนไป'] + 1).setValue(when);
+    sh.getRange(row, i['ผู้ขอเลื่อน'] + 1).setValue(user.name);
+    sh.getRange(row, i['เวลาที่ขอเลื่อน'] + 1).setValue(new Date());
+    SpreadsheetApp.flush();
+
+    writeAudit_('ขอเลื่อนแผน PM (รออนุมัติ)', id + ' → ' + dayKey_(when) + ' (' + reason + ')', [], user.name);
+    return { ok: true, pending: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** ผู้จัดการเท่านั้นที่อนุมัติได้ — นิยามไว้จุดเดียว หน้าจอถามค่ากลับจาก server ไม่เดาเอง */
+function pmCanApprove_(user) { return !!user && (RANK[user.role] || 0) >= RANK.ADMIN; }
+
+/* ขอบเขตแผนกของผู้จัดการแผนก (DM): ชีต Users คอลัมน์ "สถานีประจำ" ใส่ได้หลายสถานีคั่นด้วยจุลภาค (สถานี = ค่าในคอลัมน์ "ผู้ดูแล" ของทะเบียนเครื่องจักร)
+   แผนกของ DM = กลุ่มสถานีนั้น · เว้นว่าง = ทั้งโรงงาน · GM/DGM/ADMIN ไม่ถูกจำกัด
+   จำกัดเฉพาะ "การอนุมัติที่เป็นของผู้จัดการ" (อนุมัติ/ตีกลับการเลื่อนแผน PM · ล็อกแผนแม่บท) — เมนู/ฟังก์ชันอื่นเข้าได้ครบเหมือนเดิม */
+function deptStations_(user) {
+  if (!user || user.role !== 'DM') return null;
+  var list = String(user.station || '').split(/[,;，、]+/).map(function (x) { return x.trim(); }).filter(String);
+  return list.length ? list : null;
+}
+function machineStation_(machine) {
+  var key = canonical_(machine), hit = machines_().filter(function (m) { return m.name === key; })[0];
+  return hit ? hit.owner : '';
+}
+function canApproveMachine_(user, machine) {
+  if (!pmCanApprove_(user)) return false;
+  var scope = deptStations_(user);
+  return !scope || scope.indexOf(machineStation_(machine)) > -1;
+}
+/** โยน error ภาษาคนเมื่อผู้จัดการแผนกอนุมัติเครื่องนอกแผนกตัวเอง — machines = รายชื่อเครื่องที่การอนุมัตินี้แตะ */
+function requireApproveMachines_(user, machines, what) {
+  var scope = deptStations_(user);
+  if (!scope) return;
+  var out = [], seen = {};
+  machines.forEach(function (m) {
+    if (seen[m]) return;
+    seen[m] = 1;
+    if (scope.indexOf(machineStation_(m)) < 0) out.push(m + ' (สถานี ' + (machineStation_(m) || 'ไม่ระบุ') + ')');
+  });
+  if (out.length) {
+    throw new Error('ผู้จัดการแผนกอนุมัติ' + what + 'ได้เฉพาะเครื่องในแผนกตัวเอง (' + scope.join(', ') + ') — มีเครื่องนอกแผนก ' + out.length + ' เครื่อง เช่น ' +
+                    out.slice(0, 3).join(', ') + ' · ให้ผู้จัดการโรงงานหรือรองผู้จัดการโรงงานเป็นคนทำ');
+  }
+}
+
+function pmStampApproval_(sh, i, row, name) {
+  if (i['ผู้อนุมัติ'] > -1) sh.getRange(row, i['ผู้อนุมัติ'] + 1).setValue(name);
+  if (i['เวลาอนุมัติ'] > -1) sh.getRange(row, i['เวลาอนุมัติ'] + 1).setValue(new Date());
+}
+
+/* แกนของการเลื่อนจริง — ผู้เรียกต้องหาแถวและถือล็อกมาแล้ว
+   แถวเดิมถูกปิดเป็น "เลื่อน" แล้วออกแถวชดเชยในวันใหม่ (เก็บทั้งสองแถวเพื่อตอบได้ว่าเลื่อนกี่ครั้ง เพราะอะไร) */
+function pmApplyMove_(pack, i, row, when, reason) {
   var old = pmObj_(pack.rows[row - 2], i);
-  if (old.status === PM_DONE) throw new Error('รายการนี้ทำเสร็จแล้ว เลื่อนไม่ได้');
-  if (old.status === PM_MOVED) throw new Error('รายการนี้ถูกเลื่อนไปแล้ว ให้ไปเลื่อนที่รายการชดเชยแทน');
-
   var maxSeq = 0;
   pack.rows.forEach(function (r) {
     var m = /^PM-(\d+)$/.exec(String(r[i['รหัส']] || ''));
@@ -3140,59 +4515,208 @@ function apiPmReschedule(token, id, newDate, reason) {
   line[i['วันที่วางแผน']] = when;
   line[i['สถานะ']] = PM_PLANNED;
   line[i['ผู้รับผิดชอบ']] = old.owner;
+  if (i['ประเภทงาน'] > -1) line[i['ประเภทงาน']] = old.kind;
+  if (i['ชั่วโมงที่วางแผน'] > -1) line[i['ชั่วโมงที่วางแผน']] = old.hours;
   line[i['ชดเชยจากวันที่']] = toDate_(old.planned);
+  if (old.master && i['วันที่ตามแผนแม่บท'] > -1) line[i['วันที่ตามแผนแม่บท']] = toDate_(old.master);   // ส่งต่อค่าเดิม ห้ามเปลี่ยน
+  if (old.freq && i['ความถี่แผนแม่บท'] > -1) line[i['ความถี่แผนแม่บท']] = old.freq;
   line[i['เหตุผลที่เลื่อน']] = reason;
   sh.getRange(sh.getLastRow() + 1, 1, 1, PMCAL_HEAD.length).setValues([line]);
   SpreadsheetApp.flush();
-
-  writeAudit_('เลื่อนแผน PM', id + ' → ' + dayKey_(when) + ' (' + reason + ')', [], user.name);
-  return { ok: true, newId: line[i['รหัส']] };
+  return { newId: line[i['รหัส']] };
 }
 
-/** เพิ่ม/แก้แถวในชีต "แผน PM" จากหน้าเว็บ — ซ้ำคู่ (เครื่อง, งาน) ถือเป็นการแก้ */
-function apiPmSavePlan(token, row) {
-  var user = requireAuth_(token, 'LEAD');
+/* อนุมัติคำขอเลื่อน — ADMIN เท่านั้น · ไม่ต้องกรอกอะไร (กดครั้งเดียวจบ ตามงบเทรนด์ 5 นาที/คน)
+   วันใหม่เอาจากคำขอที่เก็บไว้ ไม่รับจากหน้าเว็บ — กันคนกดแก้วันที่ตอนกดอนุมัติ */
+function apiPmApprove(token, id) {
+  var user = requireAuth_(token, 'ADMIN');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var pack = pmRows_(), i = pmIdx_(pack.head);
+    var row = pmFindRow_(pack, i, id);
+    var o = pmObj_(pack.rows[row - 2], i);
+    requireApproveMachines_(user, [o.machine], 'การเลื่อนแผน');
+    if (o.status !== PM_PENDING) throw new Error('รายการนี้ไม่มีคำขอเลื่อนรออนุมัติ (สถานะ: ' + o.status + ')');
+    var when = toDate_(o.reqDate);
+    if (!when) throw new Error('คำขอนี้ไม่มีวันที่ขอเลื่อน — ตีกลับแล้วให้ยื่นใหม่');
+
+    var mv = pmApplyMove_(pack, i, row, when, o.reason || '');
+    pmStampApproval_(pack.sheet, i, row, user.name);
+    writeAudit_('อนุมัติเลื่อนแผน PM', id + ' → ' + dayKey_(when) + ' (ขอโดย ' + o.reqBy + ')', [], user.name);
+    return { ok: true, newId: mv.newId, when: dayKey_(when) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ตีกลับคำขอ — แผนกลับไปเป็น "วางแผนไว้" ตามวันที่เดิม ไม่มีการสร้างรายการชดเชย
+   เหตุผลบังคับ เพราะคนที่ยื่นคำขอต้องรู้ว่าทำไมไม่ผ่าน (และเป็นข้อมูลที่หัวหน้าถามต่อ) */
+function apiPmReject(token, id, reason) {
+  var user = requireAuth_(token, 'ADMIN');
+  reason = String(reason == null ? '' : reason).replace(/\s+/g, ' ').trim();
+  if (!reason) throw new Error('ต้องระบุเหตุผลที่ไม่อนุมัติ');
+  if (reason.length > 200) throw new Error('เหตุผลยาวเกิน 200 ตัวอักษร (ไม่เกิน 200)');
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var pack = pmRows_(), i = pmIdx_(pack.head);
+    var row = pmFindRow_(pack, i, id);
+    var o = pmObj_(pack.rows[row - 2], i);
+    requireApproveMachines_(user, [o.machine], 'การเลื่อนแผน');
+    if (o.status !== PM_PENDING) throw new Error('รายการนี้ไม่มีคำขอเลื่อนรออนุมัติ (สถานะ: ' + o.status + ')');
+
+    var sh = pack.sheet;
+    sh.getRange(row, i['สถานะ'] + 1).setValue(PM_PLANNED);
+    if (i['เหตุผลที่ไม่อนุมัติ'] > -1) sh.getRange(row, i['เหตุผลที่ไม่อนุมัติ'] + 1).setValue(deFormula_(reason));
+    pmStampApproval_(pack.sheet, i, row, user.name);
+    SpreadsheetApp.flush();
+
+    writeAudit_('ไม่อนุมัติเลื่อนแผน PM', id + ' — ' + reason, [], user.name);
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** ยกเลิกแผน PM รายครั้ง — ต้องมีเหตุผล · ครั้งที่ทำเสร็จ/เลื่อน/ยกเลิกไปแล้วแตะไม่ได้ (ประวัติที่ปิดแล้วห้ามถูกเขียนทับ)
+    เหตุผลเก็บในช่อง "เหตุผลที่เลื่อน" เดียวกับตอนเลื่อน (แถวหนึ่งมีได้ทางใดทางหนึ่ง) และลง Audit พร้อมชื่อคนกด
+    ที่ผ่านมารายการสถานะเลือก "ยกเลิก" ได้เลยโดยไม่มีเหตุผล จึงปิดทางนั้นใน apiPmUpdate แล้ว */
+function apiPmCancel(token, id, reason, name) {
+  var user = requireAuth_(token);
+  reason = String(reason == null ? '' : reason).replace(/\s+/g, ' ').trim();
+  if (!reason) throw new Error('ต้องระบุเหตุผลที่ยกเลิก — เป็นข้อมูลที่ผู้จัดการถามแน่นอน');
+  if (reason.length > 200) throw new Error('เหตุผลยาวเกิน 200 ตัวอักษร (ไม่เกิน 200)');
+  /* ชื่อผู้ยกเลิกที่พิมพ์เอง — หน้างานบางทีคนอื่นกดบนเครื่องของช่างที่ล็อกอินค้างไว้ Audit จึงเก็บทั้งชื่อที่กรอกและบัญชีที่กด */
+  name = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+  if (!name) throw new Error('ต้องระบุชื่อผู้ยกเลิก');
+  if (name.length > 60) throw new Error('ชื่อผู้ยกเลิกยาวเกิน 60 ตัวอักษร (ไม่เกิน 60)');
+
+  var pack = pmRows_(), i = pmIdx_(pack.head);
+  var row = pmFindRow_(pack, i, id);
+  var cur = pmObj_(pack.rows[row - 2], i);
+  if (cur.status === PM_PENDING) throw new Error('รายการนี้มีคำขอเลื่อนรอผู้จัดการอนุมัติ — ให้อนุมัติหรือตีกลับก่อน');
+  if (cur.status === PM_DONE) throw new Error('รายการนี้ทำเสร็จแล้ว ยกเลิกไม่ได้');
+  if (cur.status === PM_MOVED) throw new Error('รายการนี้ถูกเลื่อนไปแล้ว ให้ยกเลิกที่รายการชดเชยแทน');
+  if (cur.status === PM_SKIP) throw new Error('รายการนี้ยกเลิกไปแล้ว');
+
+  pack.sheet.getRange(row, i['สถานะ'] + 1).setValue(PM_SKIP);
+  pack.sheet.getRange(row, i['เหตุผลที่เลื่อน'] + 1).setValue(deFormula_(reason + ' (ยกเลิกโดย ' + name + ')'));
+  SpreadsheetApp.flush();
+  clearCache();
+  writeAudit_('ยกเลิกแผน PM', id + ' ' + cur.machine + ' · ' + cur.task + ' (' + cur.planned + ') — ' + reason + ' · ยกเลิกโดย ' + name, [], user.name);
+  return { ok: true };
+}
+
+/* คอลัมน์ของชีต "แผน PM" ตามชื่อหัว — ใช้ร่วมกันทั้งบันทึกทีละแถวและทีละหลายแถว */
+function pmPlanCols_(head) {
+  var c = {};
+  [['M', 'เครื่องจักร'], ['T', 'งาน PM'], ['C', 'รอบ (วัน)'], ['L', 'ทำครั้งล่าสุด'], ['O', 'ผู้รับผิดชอบ'],
+   ['A', 'ใช้งาน'], ['K', 'ประเภทงาน'], ['H', 'ชั่วโมงที่วางแผน'], ['X', 'หัวข้อตรวจ']]
+    .forEach(function (p) { c[p[0]] = head.indexOf(p[1]); });
+  return c;
+}
+
+/** ตรวจแถวที่ส่งมาแล้วคืน { machine, task, cycle } — โยน error ภาษาคนถ้าผิด */
+function pmPlanCheck_(row) {
   row = row || {};
   var machine = assertKnownMachine_(row.machine);
   var task = String(row.task || '').trim();
   if (!task) throw new Error('ต้องระบุชื่องาน PM');
   var cycle = Number(row.cycle) || 0;
   if (cycle <= 0) throw new Error('รอบ (วัน) ต้องมากกว่า 0');
+  return { machine: machine, task: task, cycle: cycle };
+}
+
+/** สร้างแถวของชีตแผน — prev = แถวเดิม (เมื่อแก้) เพื่อไม่ล้าง "ทำครั้งล่าสุด" ที่ไม่ได้ส่งมา */
+function pmPlanLine_(head, x, row, ck, prev) {
+  var line = [];
+  head.forEach(function () { line.push(''); });
+  line[x.M] = ck.machine;
+  line[x.T] = ck.task;
+  line[x.C] = ck.cycle;
+  if (x.L > -1) line[x.L] = row.last ? new Date(row.last) : (prev ? prev[x.L] : '');
+  if (x.O > -1) line[x.O] = String(row.owner || '');
+  if (x.A > -1) line[x.A] = row.active === false ? 'ไม่' : 'ใช่';
+  if (x.K > -1) line[x.K] = PM_KINDS.indexOf(String(row.kind)) > -1 ? String(row.kind) : PM_KIND_DEFAULT;
+  if (x.H > -1) line[x.H] = Number(row.hours) || 0;
+  if (x.X > -1) line[x.X] = String(row.checklist || '');
+  return line;
+}
+
+/** เพิ่ม/แก้แถวในชีต "แผน PM" จากหน้าเว็บ — ซ้ำคู่ (เครื่อง, งาน) ถือเป็นการแก้ */
+function apiPmSavePlan(token, row) {
+  var user = requireAuth_(token, 'LEAD');
+  var ck = pmPlanCheck_(row);
 
   var sh = sheet_(SHEET_PMPLAN);
   var vals = sh.getDataRange().getValues();
-  var head = vals[0];
-  var iM = head.indexOf('เครื่องจักร'), iT = head.indexOf('งาน PM'),
-      iC = head.indexOf('รอบ (วัน)'), iL = head.indexOf('ทำครั้งล่าสุด'),
-      iO = head.indexOf('ผู้รับผิดชอบ'), iA = head.indexOf('ใช้งาน'),
-      iK = head.indexOf('ประเภทงาน'), iH = head.indexOf('ชั่วโมงที่วางแผน'),
-      iX = head.indexOf('หัวข้อตรวจ');
-
-  var line = [];
-  head.forEach(function () { line.push(''); });
-  line[iM] = machine;
-  line[iT] = task;
-  line[iC] = cycle;
-  if (iL > -1 && row.last) line[iL] = new Date(row.last);
-  if (iO > -1) line[iO] = String(row.owner || '');
-  if (iA > -1) line[iA] = row.active === false ? 'ไม่' : 'ใช่';
-  if (iK > -1) line[iK] = PM_KINDS.indexOf(String(row.kind)) > -1 ? String(row.kind) : PM_KIND_DEFAULT;
-  if (iH > -1) line[iH] = Number(row.hours) || 0;
-  if (iX > -1) line[iX] = String(row.checklist || '');
+  var head = vals[0], x = pmPlanCols_(head);
 
   for (var r = 1; r < vals.length; r++) {
-    if (canonical_(vals[r][iM]) === machine && String(vals[r][iT]).trim() === task) {
-      if (iL > -1 && !row.last) line[iL] = vals[r][iL];     // ไม่ได้ส่งมาก็อย่าล้างของเดิมทิ้ง
-      sh.getRange(r + 1, 1, 1, line.length).setValues([line]);
+    if (canonical_(vals[r][x.M]) === ck.machine && String(vals[r][x.T]).trim() === ck.task) {
+      var upd = pmPlanLine_(head, x, row, ck, vals[r]);
+      sh.getRange(r + 1, 1, 1, upd.length).setValues([upd]);
       SpreadsheetApp.flush();
-      writeAudit_('แก้แผน PM', machine + ' · ' + task, [], user.name);
+      writeAudit_('แก้แผน PM', ck.machine + ' · ' + ck.task, [], user.name);
       return { ok: true, updated: true };
     }
   }
+  var line = pmPlanLine_(head, x, row, ck, null);
   sh.getRange(sh.getLastRow() + 1, 1, 1, line.length).setValues([line]);
   SpreadsheetApp.flush();
-  writeAudit_('เพิ่มแผน PM', machine + ' · ' + task, [], user.name);
+  writeAudit_('เพิ่มแผน PM', ck.machine + ' · ' + ck.task, [], user.name);
   return { ok: true, updated: false };
+}
+
+/* เพิ่มแผน PM ทีละหลายแถว — วางจาก Excel หรือคัดลอกชุดงานจากเครื่องอื่น
+   อ่านชีตครั้งเดียว ถือล็อกครั้งเดียว เขียนรวมก้อนเดียว (ทีละแถวผ่าน apiPmSavePlan 50 แถวใช้เวลาเป็นนาที)
+   แถวที่ผิดไม่ทำให้ทั้งก้อนล้ม — คืนรายการ errors พร้อมเลขแถวให้แก้แล้วส่งใหม่เฉพาะแถวนั้น
+   onlyNew=true → คู่ (เครื่อง, งาน) ที่มีอยู่แล้วถูกข้าม ไม่ทับ (ท่าคัดลอกชุดงาน) */
+function apiPmSavePlans(token, rows, onlyNew) {
+  var user = requireAuth_(token, 'LEAD');
+  if (!Array.isArray(rows) || !rows.length) throw new Error('ไม่มีรายการให้บันทึก');
+  if (rows.length > 300) throw new Error('บันทึกได้ครั้งละไม่เกิน 300 แถว (ส่งมา ' + rows.length + ')');
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  var res = { ok: true, added: 0, updated: 0, skipped: 0, errors: [] };
+  try {
+    var sh = sheet_(SHEET_PMPLAN);
+    var vals = sh.getDataRange().getValues();
+    var head = vals[0], x = pmPlanCols_(head), at = {}, pend = {}, out = [];
+    for (var r = 1; r < vals.length; r++) {
+      at[canonical_(vals[r][x.M]) + '|' + String(vals[r][x.T]).trim()] = r;
+    }
+    rows.forEach(function (row, n) {
+      try {
+        var ck = pmPlanCheck_(row), key = ck.machine + '|' + ck.task;
+        if (pend[key] !== undefined) throw new Error('ซ้ำกับแถวก่อนหน้าในรายการที่ส่งมา');
+        if (at[key] !== undefined) {
+          if (onlyNew) { res.skipped++; return; }
+          var upd = pmPlanLine_(head, x, row, ck, vals[at[key]]);
+          sh.getRange(at[key] + 1, 1, 1, upd.length).setValues([upd]);
+          res.updated++;
+        } else {
+          pend[key] = out.length;
+          out.push(pmPlanLine_(head, x, row, ck, null));
+          res.added++;
+        }
+      } catch (e) {
+        res.errors.push({ row: n + 1, message: e.message });
+      }
+    });
+    if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, head.length).setValues(out);
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  if (res.added || res.updated) {
+    writeAudit_('เพิ่ม/แก้แผน PM หลายรายการ', 'เพิ่ม ' + res.added + ' · แก้ ' + res.updated +
+                (onlyNew ? ' (ข้ามของเดิม ' + res.skipped + ')' : ''), [], user.name);
+  }
+  return res;
 }
 
 /* ลบแผน PM — เครื่องถูกขาย งานถูกยุบรวม หรือรอบที่วางไว้ไม่ตรงกับหน้างานแล้ว
@@ -3205,8 +4729,9 @@ function apiPmSavePlan(token, row) {
    ครั้งที่ทำไปแล้วหรือเลยวันมาแล้วไม่แตะ นั่นคือประวัติที่ %PM Compliance ย้อนหลังใช้อยู่
    ไล่จากล่างขึ้นบน ลบจากบนลงล่างแล้วแถวที่เหลือจะเลื่อนขึ้น ตัวนับจะข้ามแถวถัดไปทุกครั้ง
    ผู้เรียกต้องถือล็อกมาแล้ว — ฟังก์ชันนี้ลบแถวรัว ๆ ไม่ควรมีใครเขียนชีตแทรกกลางทาง */
-function pmDropFuture_(m, t, onlyFuture) {
+function pmDropFuture_(m, t, onlyFuture, kept) {
   var today = dayKey_(new Date());
+  var locked = pmLockedYears_();   // อ่านพัง = โยน error ออกไปเลย ดีกว่าลบแถวแม่บทเพราะเดาว่าไม่มีล็อก
   var pack = pmRows_(), i = pmIdx_(pack.head), dropped = 0;
   for (var k = pack.rows.length - 1; k >= 0; k--) {
     var o = pmObj_(pack.rows[k], i);
@@ -3220,11 +4745,62 @@ function pmDropFuture_(m, t, onlyFuture) {
     if (o.machine === m && String(o.task).trim() === t && o.status === PM_PLANNED &&
         !o.actual && !o.ticketId && o.planned &&
         (!onlyFuture || o.planned >= today)) {
+      if (pmInLockedMaster_(o, locked)) { if (kept) kept.n++; continue; }   // แผนแม่บทที่ล็อกแล้วต้องอยู่ครบ — ให้ยกเลิกพร้อมเหตุผลแทน
       pack.sheet.deleteRow(k + 2);            // +1 แถวหัวตาราง +1 เพราะแถวชีตเริ่มนับที่ 1
       dropped++;
     }
   }
   return dropped;
+}
+
+/* ล้างครั้งที่ซ้อนวันกันในปฏิทิน PM — ของเสียที่บั๊กกางตารางเก่าทิ้งไว้ (แผนรายสัปดาห์ติดกันทีละวัน)
+   ไล่ครั้งที่ "วางแผนไว้" ตั้งแต่วันนี้เป็นต้นไปของแต่ละแผนตามวัน เก็บครั้งแรกไว้ แล้วทิ้งครั้งที่อยู่ใกล้
+   ครั้งที่เก็บไว้ก่อนหน้าน้อยกว่า "รอบ (วัน)" ของแผน — ได้ชุดแรกกลับมาห่างกันเท่ารอบ
+   ไม่แตะ: ครั้งที่มีใบแจ้งซ่อมผูกแล้ว · ครั้งชดเชยที่เลื่อนมาตั้งใจ · ครั้งที่ทำแล้ว/เลยวันมาแล้ว · แผนที่ไม่มีรอบ
+   commit=false = ดูจำนวนเฉย ๆ ไม่ลบ */
+function apiPmCleanOverlap(token, commit) {
+  var user = requireAuth_(token, 'LEAD');
+  var locked = pmLockedYears_();
+  var cycles = {};
+  readSheet_(SHEET_PMPLAN).forEach(function (r) {
+    var c = Number(r['รอบ (วัน)']) || 0;
+    if (r['เครื่องจักร'] && r['งาน PM'] && c > 0) cycles[canonical_(r['เครื่องจักร']) + '|' + String(r['งาน PM']).trim()] = c;
+  });
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  var drop = [], names = {};
+  try {
+    var today = dayKey_(new Date());
+    var pack = pmRows_(), i = pmIdx_(pack.head), groups = {};
+    pack.rows.forEach(function (r, k) {
+      var o = pmObj_(r, i);
+      if (o.status !== PM_PLANNED || o.actual || !o.planned || o.planned < today) return;
+      if (pmInLockedMaster_(o, locked)) return;   // ครั้งในแผนแม่บทที่ล็อกแล้วไม่ใช่ของซ้ำ
+      var key = o.machine + '|' + String(o.task).trim();
+      if (!cycles[key]) return;
+      (groups[key] = groups[key] || []).push({ k: k, d: o.planned, keep: !!(o.ticketId || o.movedFrom), id: o.id });
+    });
+    Object.keys(groups).forEach(function (key) {
+      var kept = null;
+      groups[key].sort(function (x, y) { return x.d < y.d ? -1 : x.d > y.d ? 1 : 0; }).forEach(function (x) {
+        var gap = kept ? (new Date(x.d).getTime() - new Date(kept).getTime()) / 864e5 : Infinity;
+        if (x.keep || gap >= cycles[key]) { kept = x.d; return; }
+        drop.push(x.k); names[key] = (names[key] || 0) + 1;
+      });
+    });
+    if (commit && drop.length) {
+      drop.sort(function (x, y) { return y - x; }).forEach(function (k) { pack.sheet.deleteRow(k + 2); });   // ลบจากล่างขึ้นบนกันเลขแถวเลื่อน
+      SpreadsheetApp.flush();
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  if (commit && drop.length) {
+    clearCache();
+    writeAudit_('ล้างงาน PM ซ้อนวัน', drop.length + ' ครั้ง / ' + Object.keys(names).length + ' แผน', [], user.name);
+  }
+  return { ok: true, committed: !!commit, dropped: drop.length,
+           plans: Object.keys(names).map(function (n) { return n.replace('|', ' · ') + ' (' + names[n] + ')'; }) };
 }
 
 /* ปฏิทินตอนนี้กางไปถึงกี่เดือนข้างหน้า — ใช้รักษาระยะเดิมไว้ตอนกางใหม่
@@ -3255,7 +4831,7 @@ function apiPmClearSchedule(token, machine, task) {
 
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
-  var dropped, horizon;
+  var dropped, horizon, kept;
   try {
     /* จำระยะที่ปฏิทินกางไว้เดิมก่อนลบ — ของเดิมลบอนาคตทิ้งแบบไม่มีเพดาน แล้วกางกลับ
        แค่ 12 เดือนตายตัว โรงงานที่เคยกดกาง 24 เดือนจะเสียเดือนที่ 13-24 ของแผนนั้น
@@ -3263,7 +4839,8 @@ function apiPmClearSchedule(token, machine, task) {
     horizon = pmHorizonMonths_();
     /* ปุ่มนี้คือ "เปลี่ยนรอบแล้วกางใหม่" จึงแตะเฉพาะอนาคต — ครั้งที่เลยกำหนดแล้วยังไม่ได้ทำ
        คือหนี้ค้างจริงที่ต้องเห็นต่อไป ต่างจากปุ่มลบแผนที่ตั้งใจเคลียร์ทั้งกระดาน */
-    dropped = pmDropFuture_(m, t, true);
+    kept = { n: 0 };
+    dropped = pmDropFuture_(m, t, true, kept);
     SpreadsheetApp.flush();
     /* เขียน Audit ตรงนี้ ก่อนออกจากล็อกและก่อนกางใหม่ — ของเดิมเขียนหลังกางเสร็จ
        ถ้ากางตารางชนเพดาน 6 นาทีของ GAS แถวที่ลบไป commit เรียบร้อยแล้ว
@@ -3294,7 +4871,7 @@ function apiPmClearSchedule(token, machine, task) {
               [{ field: 'ตาราง PM ล่วงหน้า', oldValue: 'ลบไป ' + dropped + ' ครั้ง',
                  newValue: 'แผนนี้ได้ ' + mine + ' ครั้ง (ทั้งระบบ ' + r.created + ')' }],
               user.name);
-  return { ok: true, dropped: dropped, mine: mine, created: r.created, skipped: r.skipped };
+  return { ok: true, dropped: dropped, mine: mine, created: r.created, skipped: r.skipped, keptMaster: kept.n };
 }
 
 function apiPmDeletePlan(token, machine, task) {
@@ -3332,7 +4909,8 @@ function apiPmDeletePlan(token, machine, task) {
     /* เคลียร์ออกจากกระดานทั้งหมด ทั้งที่เลยกำหนดและที่วางไว้ล่วงหน้า — ลบแผนแล้ว
        วิศวกรจะใส่แผนชุดใหม่เข้าไปแทน ถ้าเหลือของเก่าคาไว้ ปฏิทินจะปนกันสองชุด
        ครั้งที่ทำไปแล้วและครั้งที่มีใบแจ้งซ่อมผูกอยู่ยังอยู่ครบ นั่นคือประวัติ ไม่ใช่แผน */
-    var dropped = pmDropFuture_(m, t, false);
+    var kept = { n: 0 };
+    var dropped = pmDropFuture_(m, t, false, kept);
     SpreadsheetApp.flush();
     clearCache();
     /* ไม่เก็บรายวันที่ที่เคลียร์ออก — รอบที่ไม่มีบันทึกว่าช่างผู้รับผิดชอบทำแล้ว
@@ -3341,11 +4919,682 @@ function apiPmDeletePlan(token, machine, task) {
        เพราะอันนั้นคือของที่ต้องใช้ตอนคีย์แผนชุดใหม่เข้าไปแทน */
     saved.push({ field: 'ตาราง PM ที่ยังไม่ได้ทำ', oldValue: dropped + ' ครั้ง',
                  newValue: 'เคลียร์ออกจากปฏิทินแล้ว' });
+    if (kept.n) saved.push({ field: 'ครั้งในแผนแม่บทที่ล็อกแล้ว', oldValue: kept.n + ' ครั้ง', newValue: 'คงไว้ในปฏิทิน (ลบไม่ได้)' });
     writeAudit_('ลบแผน PM', m + ' · ' + t, saved, user.name);
-    return { ok: true, dropped: dropped };
+    return { ok: true, dropped: dropped, keptMaster: kept.n };
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ═══════════ แผนแม่บทประจำปี (Master plan) ═══════════
+   ปฏิทิน PM เลื่อนได้ตามหน้างาน แต่ออดิทต้องเห็น "แผนที่ตั้งไว้ตอนต้นปี" เสมอ
+   ระบบจึงเก็บวันที่ตามแผนแม่บทไว้ที่คอลัมน์ 'วันที่ตามแผนแม่บท' ของแต่ละครั้ง — เขียนครั้งเดียวตอนล็อกปี
+   แล้วไม่มีโค้ดตัวไหนแก้ช่องนี้อีก การเลื่อน (pmApplyMove_) แค่ส่งต่อค่าเดิมให้แถวชดเชย
+
+   ล็อกปีแล้ว = มีแถวของปีนั้นในชีต 'แผนแม่บท PM' และครั้งที่อยู่ในแผนแม่บทห้ามลบ
+   (ล้างตารางล่วงหน้า / ลบแผน / ล้างงานซ้อนวัน จะข้าม) — ถ้าไม่ทำต่อแล้วให้ "ยกเลิก" พร้อมเหตุผล
+   เพื่อให้แผนแม่บทยังโชว์ว่าครั้งนั้นถูกยกเลิกเพราะอะไร ไม่ใช่หายไปเฉย ๆ
+   ครั้งที่เกิดหลังล็อก (เพิ่มแผนใหม่กลางปี) ไม่มีวันแม่บท = "นอกแผนแม่บท" แสดงแยกให้เห็นตรง ๆ
+
+   ── แบบฟอร์ม FM-MT-02 วางแผนเป็น "สัปดาห์" ไม่ใช่วัน ──
+   1 เดือน = 4 ช่อง: W1 = วันที่ 1-7 · W2 = 8-14 · W3 = 15-21 · W4 = 22-สิ้นเดือน
+   วันแม่บทของครั้งที่นำเข้าจากฟอร์ม = วันทำงานแรกของสัปดาห์นั้น (ข้ามเสาร์-อาทิตย์/วันหยุด)
+   และถือว่า "ทำทันแผนแม่บท" เมื่อเสร็จไม่เกินวันสุดท้ายของสัปดาห์นั้น (pmWeekEnd_) ตามที่ฟอร์มวางแผนไว้ */
+var SHEET_PMMASTER = 'แผนแม่บท PM';
+var PMMASTER_HEAD = ['ปี', 'ล็อกเมื่อ', 'ล็อกโดย', 'จำนวนครั้ง', 'ชั่วโมงรวม'];
+/* ความถี่ตามสีในฟอร์ม: ดำ 1 สัปดาห์ · แดง 2 สัปดาห์ · ส้ม 1 เดือน · เขียว 3 เดือน · เหลือง 6 เดือน · ฟ้า 1 ปี */
+var PM_FREQS = ['1 สัปดาห์', '2 สัปดาห์', '1 เดือน', '3 เดือน', '6 เดือน', '1 ปี'];
+var PM_FREQ_DAYS = [7, 14, 30, 90, 180, 365];
+
+/** รอบ (วัน) → ป้ายความถี่ที่ใกล้ที่สุด (ใช้กับแผนที่กางจากรอบวัน) */
+function pmFreqOfDays_(d) {
+  d = Number(d) || 0;
+  if (d <= 0) return '';
+  var cut = [10, 21, 45, 135, 270];
+  for (var i = 0; i < cut.length; i++) if (d <= cut[i]) return PM_FREQS[i];
+  return PM_FREQS[5];
+}
+
+function pmYearArg_(year) {
+  var y = Math.floor(Number(year));
+  if (!(y >= 2000 && y <= 2100)) throw new Error('ปีไม่ถูกต้อง');
+  return y;
+}
+
+function pmMasterSheet_(create) {
+  var ss = ss_();
+  var sh = ss.getSheetByName(SHEET_PMMASTER);
+  if (!sh && create) {
+    sh = ss.insertSheet(SHEET_PMMASTER);
+    sh.getRange(1, 1, 1, PMMASTER_HEAD.length).setValues([PMMASTER_HEAD])
+      .setFontWeight('bold').setBackground('#e8fbf1');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** ปีที่ล็อกแล้ว -> { '2027': {at, by, count, hours} } — อ่านพังต้องโยน error ต่อ (ห้ามเดาว่า "ไม่มีล็อก" แล้วไปลบแถวแม่บท) */
+function pmLockedYears_() {
+  var sh = pmMasterSheet_(false), out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, PMMASTER_HEAD.length).getValues().forEach(function (r) {
+    var y = String(r[0]).trim();
+    if (!/^\d{4}$/.test(y)) return;
+    var at = toDate_(r[1]);
+    out[y] = { at: at ? thDate_(at) : '', by: String(r[2] || ''), count: Number(r[3]) || 0, hours: Number(r[4]) || 0 };
+  });
+  return out;
+}
+
+/** แถวนี้อยู่ในแผนแม่บทที่ล็อกแล้วหรือไม่ — ใช้กันการลบ */
+function pmInLockedMaster_(o, locked) {
+  return !!(o.master && locked[o.master.slice(0, 4)]);
+}
+
+function pmParseDay_(s) {
+  var p = String(s).split('-');
+  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+}
+function pmAddDays_(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+function pmDayNum_(s) {
+  var p = String(s).split('-');
+  return Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])) / 864e5;
+}
+
+/** วันสุดท้ายของสัปดาห์ฟอร์ม (W1=7 · W2=14 · W3=21 · W4=สิ้นเดือน) ที่วันนี้อยู่ — 'YYYY-MM-DD' */
+function pmWeekEnd_(day) {
+  var p = String(day).split('-'), y = Number(p[0]), m = Number(p[1]), d = Number(p[2]);
+  var w = Math.min(Math.floor((d - 1) / 7), 3);
+  return dayKey_(new Date(y, m - 1, w < 3 ? (w + 1) * 7 : new Date(y, m, 0).getDate()));
+}
+
+/** วันตามแผนแม่บทของช่อง (เดือน m, สัปดาห์ w) = วันทำงานแรกในช่วงนั้น · ไม่เหลือวันทำงานเลยก็ใช้วันแรกของช่วง */
+function pmWeekDate_(year, m, w) {
+  var last = new Date(year, m, 0).getDate();
+  var from = (w - 1) * 7 + 1, to = w < 4 ? w * 7 : last;
+  var sat = String(cfg_('ทำงานวันเสาร์', 'ไม่')).trim() === 'ใช่';
+  var hol = {};
+  try { hol = holidaysOfMonth_(Utilities.formatString('%04d-%02d', year, m)) || {}; } catch (e) { hol = {}; }
+  for (var d = from; d <= to; d++) {
+    var dt = new Date(year, m - 1, d), dow = dt.getDay();
+    if (dow === 0 || (dow === 6 && !sat) || hol[dayKey_(dt)]) continue;
+    return dt;
+  }
+  return new Date(year, m - 1, from);
+}
+
+function pmBlankRow_() {
+  var row = [];
+  PMCAL_HEAD.forEach(function () { row.push(''); });
+  return row;
+}
+
+/* คำนวณแผนแม่บทของปี โดยยังไม่เขียนอะไร — ปุ่มดูตัวอย่างกับปุ่มล็อกใช้ตัวเดียวกัน จะได้ตัวเลขตรงกันเป๊ะ
+   1) รับรอง (adopt) ครั้งที่อยู่ในปฏิทินแล้วและวันแม่บทตกในปีนี้ — ตารางที่ออกล่วงหน้าไว้ก่อนหน้า
+      วันแม่บทของครั้งที่เลื่อนมาแล้ว = วันเดิมต้นสาย (ไล่ "ชดเชยจากวันที่" ย้อนไป)
+   2) เติมครั้งที่ยังไม่มีจากรอบ (วัน) ของชีต "แผน PM" — นับต่อจากครั้งล่าสุดก่อนต้นปี ไม่มีประวัติเลย
+      ให้เริ่มที่ 1 ม.ค. (ส่งเป็นคำเตือน) ไม่ขยับเลี่ยงวันหยุด: วันแม่บทคือแผน ปรับตามหน้างานทีหลังด้วยการเลื่อน */
+function pmMasterBuild_(year) {
+  var minCycle = Number(cfg_('รอบต่ำสุดที่กางลงปฏิทิน', 7)) || 7;
+  var Y = String(year), y0 = Y + '-01-01', yEnd = new Date(year, 11, 31);
+  var pack = pmRows_(), i = pmIdx_(pack.head);
+  var objs = pack.rows.map(function (r) { return pmObj_(r, i); });
+  var byKey = {}, maxSeq = 0;
+  objs.forEach(function (o) {
+    byKey[o.machine + '|' + o.task.trim() + '|' + o.planned] = o;
+    var m = /^PM-(\d+)$/.exec(o.id);
+    if (m) maxSeq = Math.max(maxSeq, Number(m[1]));
+  });
+  function derive(o, n) {
+    if (o.master) return o.master;
+    if (!o.movedFrom) return o.planned;
+    var old = byKey[o.machine + '|' + o.task.trim() + '|' + o.movedFrom];
+    return old && n < 50 ? derive(old, n + 1) : o.movedFrom;
+  }
+
+  var planAll = readSheet_(SHEET_PMPLAN), cycleOf = {};
+  planAll.forEach(function (r) {
+    var c = Number(r['รอบ (วัน)']) || 0;
+    if (r['เครื่องจักร'] && r['งาน PM'] && c > 0) cycleOf[canonical_(r['เครื่องจักร']) + '|' + String(r['งาน PM']).trim()] = c;
+  });
+
+  var adopt = [], known = {}, before = {}, hours = 0, occ = {}, nOcc = 0;   // adopt นับเป็นแถว · nOcc นับเป็น "ครั้ง" (ต้นสาย+ชดเชยรวมเป็นครั้งเดียว)
+  objs.forEach(function (o, k) {
+    if (!o.planned) return;
+    var d = derive(o, 0), pk = o.machine + '|' + o.task.trim();
+    if (d.slice(0, 4) === Y) {
+      (known[pk] = known[pk] || {})[d] = true;
+      if (!o.master) {
+        adopt.push({ k: k, d: d, f: pmFreqOfDays_(cycleOf[pk]) });
+        if (!occ[pk + '|' + d]) { occ[pk + '|' + d] = 1; nOcc++; }
+        if (o.status !== PM_MOVED) hours += o.hours || 0;   // นับชั่วโมงจากแถวที่ยังมีชีวิตของสายนั้นแถวเดียว
+      }
+    } else if (d < y0 && o.status !== PM_SKIP && (!before[pk] || d > before[pk])) {
+      before[pk] = d;
+    }
+  });
+
+  var add = [], skipped = [], warnings = [], plans = 0;
+  planAll
+    .filter(function (r) { return r['เครื่องจักร'] && r['งาน PM'] && isActive_(r['ใช้งาน']); })
+    .forEach(function (r) {
+      var label = String(r['เครื่องจักร']) + ' · ' + String(r['งาน PM']);
+      var cycle = Number(r['รอบ (วัน)']) || 0;
+      if (cycle <= 0) { skipped.push(label + ' — ยังไม่ได้ใส่รอบ (วัน)'); return; }
+      if (cycle < minCycle) { skipped.push(label + ' — รอบ ' + cycle + ' วัน สั้นกว่า ' + minCycle + ' วัน ควรใช้เช็คชีตประจำวันแทน'); return; }
+      var machine;
+      try { machine = assertKnownMachine_(r['เครื่องจักร']); }
+      catch (e) { skipped.push(label + ' — ชื่อเครื่องไม่ตรงทะเบียน'); return; }
+
+      var task = String(r['งาน PM']).trim(), pk = machine + '|' + task;
+      var kn = known[pk] || {}, anchor = before[pk] || '';
+      var last = toDate_(r['ทำครั้งล่าสุด']), lastD = last ? dayKey_(last) : '';
+      if (lastD && lastD < y0 && lastD > anchor) anchor = lastD;
+
+      var next, guard = 0;
+      if (anchor) {
+        next = pmAddDays_(pmParseDay_(anchor), cycle);
+        while (dayKey_(next) < y0 && guard++ < 4000) next = pmAddDays_(next, cycle);
+      } else if (Object.keys(kn).length) {
+        next = pmParseDay_(Object.keys(kn).sort()[0]);
+        while (dayKey_(pmAddDays_(next, -cycle)) >= y0 && guard++ < 4000) next = pmAddDays_(next, -cycle);
+      } else {
+        next = new Date(year, 0, 1);
+        warnings.push(label + ' — ไม่มีวันทำครั้งล่าสุด เริ่มนับจาก 1 ม.ค.');
+      }
+
+      var n = 0;
+      while (next <= yEnd) {
+        var dk = dayKey_(next);
+        if (!kn[dk]) {
+          var row = pmBlankRow_();
+          row[i['รหัส']] = 'PM-' + (++maxSeq);
+          row[i['เครื่องจักร']] = machine;
+          row[i['งาน PM']] = String(r['งาน PM']);
+          row[i['วันที่วางแผน']] = new Date(next.getTime());
+          row[i['สถานะ']] = PM_PLANNED;
+          row[i['ผู้รับผิดชอบ']] = String(r['ผู้รับผิดชอบ'] || '');
+          if (i['ประเภทงาน'] > -1) row[i['ประเภทงาน']] = String(r['ประเภทงาน'] || PM_KIND_DEFAULT);
+          if (i['ชั่วโมงที่วางแผน'] > -1) row[i['ชั่วโมงที่วางแผน']] = Number(r['ชั่วโมงที่วางแผน']) || 0;
+          row[i['วันที่ตามแผนแม่บท']] = new Date(next.getTime());
+          row[i['ความถี่แผนแม่บท']] = pmFreqOfDays_(cycle);
+          add.push(row);
+          hours += Number(r['ชั่วโมงที่วางแผน']) || 0;
+          n++;
+        }
+        next = pmAddDays_(next, cycle);
+      }
+      if (n) plans++;
+    });
+  return { pack: pack, i: i, adopt: adopt, add: add, count: nOcc + add.length, adopted: nOcc, hours: hours, plans: plans, skipped: skipped, warnings: warnings };
+}
+
+/* นำเข้าแผนแม่บทจากฟอร์ม FM-MT-02 (วางเป็นแถว: เครื่องจักร · งาน · ความถี่ · สัปดาห์ที่ 1-48)
+   สัปดาห์ที่ n → เดือน (n-1)/4+1, W ((n-1)%4)+1 → วันแม่บท = วันทำงานแรกของสัปดาห์นั้น
+   ครั้งที่มีในปฏิทินแล้ว (ชื่อเครื่อง+งานตรงกัน และวันวางแผนอยู่ในสัปดาห์นั้น) ถูกรับรองแทนการสร้างซ้ำ
+   เครื่องที่ชื่อไม่ตรงทะเบียน/แถวที่ผิด ไม่ถูกข้ามเงียบ — คืนเป็นรายการให้แก้ก่อน (ตอนล็อกต้องไม่เหลือเลย) */
+function pmMasterImportBuild_(year, rows) {
+  var Y = String(year);
+  var pack = pmRows_(), i = pmIdx_(pack.head);
+  var objs = pack.rows.map(function (r) { return pmObj_(r, i); });
+  var maxSeq = 0, byPlan = {};
+  objs.forEach(function (o, k) {
+    var m = /^PM-(\d+)$/.exec(o.id);
+    if (m) maxSeq = Math.max(maxSeq, Number(m[1]));
+    if (o.planned && !o.master && o.planned.slice(0, 4) === Y) (byPlan[o.machine + '|' + o.task.trim()] = byPlan[o.machine + '|' + o.task.trim()] || []).push(k);
+  });
+
+  var adopt = [], add = [], errors = [], unmatched = {}, used = {}, seenKey = {}, nOcc = 0, hrs = 0;
+  (rows || []).forEach(function (r, n) {
+    var line = n + 1, task = String((r && r.task) || '').trim();
+    var freq = String((r && r.freq) || '').trim();
+    var weeks = (r && r.weeks) || [];
+    var machine;
+    try { machine = assertKnownMachine_(r && r.machine); }
+    catch (e) { unmatched[String((r && r.machine) || '')] = true; return; }
+    if (!task) { errors.push({ row: line, message: 'ไม่มีชื่องาน' }); return; }
+    if (PM_FREQS.indexOf(freq) < 0) { errors.push({ row: line, message: 'ความถี่ "' + freq + '" ไม่อยู่ในรายการ (' + PM_FREQS.join(' · ') + ')' }); return; }
+    var key = machine + '|' + task + '|' + freq;
+    if (seenKey[key]) { errors.push({ row: line, message: 'ซ้ำกับแถวก่อนหน้า (เครื่อง + งาน + ความถี่เดียวกัน)' }); return; }
+    seenKey[key] = true;
+    var ws = [];
+    for (var j = 0; j < weeks.length; j++) {
+      var w = Number(weeks[j]);
+      if (!(w >= 1 && w <= 48) || Math.floor(w) !== w) { errors.push({ row: line, message: 'สัปดาห์ที่ "' + weeks[j] + '" ต้องเป็นเลข 1-48' }); ws = null; break; }
+      if (ws.indexOf(w) < 0) ws.push(w);
+    }
+    if (!ws) return;
+    if (!ws.length) { errors.push({ row: line, message: 'ไม่มีสัปดาห์ที่วางแผน' }); return; }
+    ws.sort(function (a, b) { return a - b; }).forEach(function (wk) {
+      var m = Math.floor((wk - 1) / 4) + 1, w = (wk - 1) % 4 + 1;
+      var dt = pmWeekDate_(year, m, w), dk = dayKey_(dt), end = pmWeekEnd_(dk), start = dayKey_(new Date(year, m - 1, (w - 1) * 7 + 1));
+      nOcc++;
+      var cand = (byPlan[machine + '|' + task] || []).filter(function (k) {
+        return !used[k] && objs[k].planned >= start && objs[k].planned <= end;
+      })[0];
+      if (cand !== undefined) { used[cand] = true; adopt.push({ k: cand, d: objs[cand].planned, f: freq }); return; }
+      var row = pmBlankRow_();
+      row[i['รหัส']] = 'PM-' + (++maxSeq);
+      row[i['เครื่องจักร']] = machine;
+      row[i['งาน PM']] = String(r.task).trim();
+      row[i['วันที่วางแผน']] = dt;
+      row[i['สถานะ']] = PM_PLANNED;
+      row[i['ผู้รับผิดชอบ']] = String(r.owner || '');
+      if (i['ประเภทงาน'] > -1) row[i['ประเภทงาน']] = PM_KIND_DEFAULT;
+      if (i['ชั่วโมงที่วางแผน'] > -1) row[i['ชั่วโมงที่วางแผน']] = Number(r.hours) || 0;
+      hrs += Number(r.hours) || 0;
+      row[i['วันที่ตามแผนแม่บท']] = new Date(dt.getTime());
+      row[i['ความถี่แผนแม่บท']] = freq;
+      add.push(row);
+    });
+  });
+  var outside = 0;
+  objs.forEach(function (o, k) { if (o.planned && !o.master && !used[k] && o.planned.slice(0, 4) === Y) outside++; });
+  return { pack: pack, i: i, adopt: adopt, add: add, count: nOcc, adopted: adopt.length, hours: hrs, plans: 0,
+           skipped: [], warnings: [], errors: errors, unmatched: Object.keys(unmatched).sort(), outside: outside };
+}
+
+/** เขียนแผนแม่บทลงชีต + บันทึกว่าล็อก — ผู้เรียกต้องถือล็อกสคริปต์แล้วและตรวจแล้วว่าปียังไม่ล็อก */
+function pmMasterCommit_(user, year, b) {
+  if (deptStations_(user)) {
+    var touched = b.add.map(function (r) { return r[b.i['เครื่องจักร']]; })
+      .concat(b.adopt.map(function (a) { return b.pack.rows[a.k][b.i['เครื่องจักร']]; }));
+    requireApproveMachines_(user, touched, 'การล็อกแผนแม่บท');
+  }
+  var col = b.i['วันที่ตามแผนแม่บท'], fcol = b.i['ความถี่แผนแม่บท'];
+  if (col === undefined || col < 0 || fcol === undefined || fcol < 0) {
+    throw new Error('ชีต "ตาราง PM" ยังไม่มีคอลัมน์แผนแม่บท — รัน upgradeSheet() ก่อน');
+  }
+  var sh = b.pack.sheet;
+  if (b.adopt.length) {
+    var dv = b.pack.rows.map(function (r) { return [r[col] === undefined ? '' : r[col]]; });
+    var fv = b.pack.rows.map(function (r) { return [r[fcol] === undefined ? '' : r[fcol]]; });
+    b.adopt.forEach(function (a) { dv[a.k][0] = pmParseDay_(a.d); if (a.f) fv[a.k][0] = a.f; });
+    sh.getRange(2, col + 1, dv.length, 1).setValues(dv);
+    sh.getRange(2, fcol + 1, fv.length, 1).setValues(fv);
+  }
+  if (b.add.length) sh.getRange(sh.getLastRow() + 1, 1, b.add.length, PMCAL_HEAD.length).setValues(b.add);
+  SpreadsheetApp.flush();
+
+  // บันทึกการล็อกเป็นขั้นสุดท้าย — ถ้าสองขั้นบนพัง จะไม่มีปีที่ "ล็อกแล้วแต่ไม่มีข้อมูล" และกดซ้ำได้
+  var ms = pmMasterSheet_(true);
+  ms.getRange(ms.getLastRow() + 1, 1, 1, PMMASTER_HEAD.length)
+    .setValues([[year, new Date(), user.name, b.count, b.hours]]);
+  SpreadsheetApp.flush();
+}
+
+/** ดูตัวอย่างก่อนล็อก — ไม่เขียนอะไรลงชีต */
+function apiPmMasterPreview(token, year) {
+  requireAuth_(token, 'LEAD');
+  year = pmYearArg_(year);
+  var lk = pmLockedYears_()[String(year)] || null;
+  if (lk) return { ok: true, year: year, locked: lk };
+  var b = pmMasterBuild_(year);
+  return { ok: true, year: year, locked: null, adopt: b.adopted, add: b.add.length,
+           count: b.count, hours: b.hours, plans: b.plans,
+           skipped: b.skipped, warnings: b.warnings };
+}
+
+/** ออกแผนแม่บทของปีแล้วล็อก — ผู้จัดการเท่านั้น และล็อกแล้วแก้ไม่ได้ (นี่คือจุดที่ออดิทอ้างอิง) */
+function apiPmMasterLock(token, year) {
+  var user = requireAuth_(token, 'ADMIN');
+  year = pmYearArg_(year);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  var b;
+  try {
+    if (pmLockedYears_()[String(year)]) throw new Error('แผนแม่บทปี ' + year + ' ล็อกไปแล้ว — แก้ไม่ได้');
+    b = pmMasterBuild_(year);
+    if (!b.count) throw new Error('ไม่มีรายการสำหรับแผนแม่บทปี ' + year + ' — ตรวจชีต "แผน PM" ว่ามีรอบ (วัน) และชื่อเครื่องตรงทะเบียน');
+    pmMasterCommit_(user, year, b);
+  } finally {
+    lock.releaseLock();
+  }
+  clearCache();
+  writeAudit_('ล็อกแผนแม่บท PM ปี ' + year, b.count + ' ครั้ง (รับรองของเดิม ' + b.adopted + ' · เพิ่มใหม่ ' + b.add.length + ')',
+              [{ field: 'แผนแม่บท PM ' + year, oldValue: '(ยังไม่มี)', newValue: 'ล็อกแล้ว ' + b.count + ' ครั้ง / ' + b.hours + ' ชม.' }], user.name);
+  return { ok: true, year: year, count: b.count, adopted: b.adopted, added: b.add.length,
+           hours: b.hours, skipped: b.skipped, warnings: b.warnings };
+}
+
+/** แกนการนำเข้า/ส่งแผนแม่บทเข้าปฏิทิน — ใช้ร่วมกันทั้งการนำเข้าจากฟอร์มและการส่งร่างในระบบ
+    commit=false ดูตัวอย่าง (หัวหน้างานขึ้นไป) · commit=true ล็อกจริง (ผู้จัดการเท่านั้น) */
+function pmImportRun_(token, year, rows, commit, label) {
+  var user = requireAuth_(token, commit ? 'ADMIN' : 'LEAD');
+  year = pmYearArg_(year);
+  if (!Array.isArray(rows) || !rows.length) throw new Error('ไม่มีแถวให้นำเข้า');
+  if (rows.length > 600) throw new Error('นำเข้าได้ครั้งละไม่เกิน 600 แถว (ส่งมา ' + rows.length + ')');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  var b, res;
+  try {
+    if (pmLockedYears_()[String(year)]) throw new Error('แผนแม่บทปี ' + year + ' ล็อกไปแล้ว — แก้ไม่ได้');
+    b = pmMasterImportBuild_(year, rows);
+    res = { ok: true, year: year, committed: false, count: b.count, adopted: b.adopted, added: b.add.length,
+            outside: b.outside, unmatched: b.unmatched, errors: b.errors };
+    if (!commit) return res;
+    if (b.unmatched.length || b.errors.length) {
+      throw new Error('ยังมีเครื่องที่ชื่อไม่ตรงทะเบียน ' + b.unmatched.length + ' ชื่อ และแถวผิด ' + b.errors.length + ' แถว — แก้ให้หมดก่อนล็อก');
+    }
+    pmMasterCommit_(user, year, b);
+    res.committed = true;
+  } finally {
+    lock.releaseLock();
+  }
+  clearCache();
+  writeAudit_(label.replace('{Y}', year), b.count + ' ครั้ง (รับรองของเดิม ' + b.adopted + ' · เพิ่มใหม่ ' + b.add.length + ')',
+              [{ field: 'แผนแม่บท PM ' + year, oldValue: '(ยังไม่มี)', newValue: 'ล็อกแล้ว ' + b.count + ' ครั้ง' }], user.name);
+  return res;
+}
+
+/** นำเข้าแผนแม่บทจากฟอร์ม FM-MT-02 — commit=false ดูตัวอย่าง (หัวหน้างานขึ้นไป) · commit=true ล็อกจริง (ผู้จัดการเท่านั้น) */
+function apiPmMasterImport(token, year, rows, commit) {
+  requireAuth_(token, commit ? 'ADMIN' : 'LEAD');
+  return pmImportRun_(token, year, rows, commit, 'นำเข้าแผนแม่บท PM ปี {Y} จากฟอร์ม FM-MT-02');
+}
+
+/* ═══════════ ร่างแผนแม่บท (ตั้งแผนประจำปีในระบบ) ═══════════
+   งานประจำปีของฝ่ายซ่อมบำรุง: ต้นปีตั้ง Master plan ก่อน — เลือกเครื่องจักร เพิ่ม "หัวข้อใหญ่" (ไม่ลงรายละเอียด)
+   กำหนดความถี่ + สัปดาห์เริ่มต้น แล้วส่งเข้าปฏิทิน (ล็อก) ปฏิทินค่อยเลื่อนตามหน้างานทีหลัง
+
+   ร่างเก็บแยกเป็นของแต่ละปีในชีต 'ร่างแผนแม่บท' (1 แถว = 1 หัวข้อของ 1 เครื่อง) แก้ได้จนกว่าจะล็อก
+   สัปดาห์ที่วางจากความถี่ + สัปดาห์เริ่ม: ทุก 1 สัปดาห์ = ทุกช่อง · 2 สัปดาห์ = เว้น 1 ช่อง · 1 เดือน = ทุก 4 ช่อง
+   (W เดิมของเดือนถัดไป) · 3 เดือน = ทุก 12 ช่อง · 6 เดือน = ทุก 24 ช่อง · 1 ปี = ครั้งเดียว — ตรงกับรูปแบบในฟอร์ม FM-MT-02
+   ส่งเข้าปฏิทินใช้ทางเดียวกับการนำเข้าจากฟอร์ม (pmMasterImportBuild_) จึงได้กติกาเดียวกันทุกข้อ */
+var SHEET_PMDRAFT = 'ร่างแผนแม่บท';
+var PMDRAFT_HEAD = ['ปี', 'เครื่องจักร', 'หัวข้อ', 'ความถี่', 'เริ่มสัปดาห์ที่', 'ผู้รับผิดชอบ', 'ชั่วโมง'];
+var PM_FREQ_STEP = [1, 2, 4, 12, 24, 48];     // ขนานกับ PM_FREQS: ระยะห่างเป็น "ช่องสัปดาห์"
+var PMDRAFT_TASK_MAX = 120;
+
+/** ความถี่ + ช่องเริ่ม (1-48) → รายการช่องสัปดาห์ที่ต้องทำ */
+function pmDraftWeeks_(freq, start) {
+  var k = PM_FREQS.indexOf(String(freq));
+  var s = Math.floor(Number(start));
+  if (k < 0) throw new Error('ความถี่ "' + freq + '" ไม่อยู่ในรายการ');
+  if (!(s >= 1 && s <= 48)) throw new Error('สัปดาห์เริ่มต้นต้องเป็นเลข 1-48');
+  var out = [];
+  for (var w = s; w <= 48; w += PM_FREQ_STEP[k]) out.push(w);
+  return out;
+}
+
+function pmDraftSheet_(create) {
+  var ss = ss_();
+  var sh = ss.getSheetByName(SHEET_PMDRAFT);
+  if (!sh && create) {
+    sh = ss.insertSheet(SHEET_PMDRAFT);
+    sh.getRange(1, 1, 1, PMDRAFT_HEAD.length).setValues([PMDRAFT_HEAD]).setFontWeight('bold').setBackground('#e8fbf1');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** แถวร่างของปีนั้น — เรียงตามลำดับที่ลงข้อมูล (ลำดับในชีต) ซึ่งเป็นลำดับที่ฟอร์มจะพิมพ์ */
+function pmDraftRows_(year) {
+  var sh = pmDraftSheet_(false), out = [];
+  if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, PMDRAFT_HEAD.length).getValues().forEach(function (r) {
+    if (String(r[0]).trim() !== String(year)) return;
+    out.push({ machine: canonical_(r[1]), task: String(r[2] || '').trim(), freq: String(r[3] || ''),
+               start: Number(r[4]) || 1, owner: String(r[5] || ''), hours: Number(r[6]) || 0 });
+  });
+  return out;
+}
+
+/** ร่างของปี + สถานะล็อก + มีแผนแม่บทปีก่อนให้ใช้เป็นตั้งต้นไหม */
+function apiPmDraftGet(token, year) {
+  requireAuth_(token, 'LEAD');
+  year = pmYearArg_(year);
+  var locks = pmLockedYears_(), prev = locks[String(year - 1)] || null;
+  return { year: year, locked: locks[String(year)] || null, rows: pmDraftRows_(year),
+           prev: prev ? { year: year - 1, count: prev.count } : null };
+}
+
+/** ตรวจรายการหัวข้อของเครื่องเดียว — คืนแถวที่ล้างช่องว่างแล้ว หรือโยน error ภาษาคน */
+function pmDraftCheck_(machine, items) {
+  var m = assertKnownMachine_(machine), seen = {}, out = [];
+  if (!Array.isArray(items)) throw new Error('รายการหัวข้อไม่ถูกต้อง');
+  if (items.length > 100) throw new Error('หนึ่งเครื่องมีหัวข้อได้ไม่เกิน 100 รายการ');
+  items.forEach(function (it, n) {
+    var task = String((it && it.task) || '').replace(/\s+/g, ' ').trim();
+    if (!task) throw new Error('แถวที่ ' + (n + 1) + ': ยังไม่ได้ใส่หัวข้อ');
+    if (task.length > PMDRAFT_TASK_MAX) throw new Error('แถวที่ ' + (n + 1) + ': หัวข้อยาวเกิน ' + PMDRAFT_TASK_MAX + ' ตัวอักษร (ไม่ต้องลงรายละเอียด)');
+    var freq = String((it && it.freq) || ''), start = Number(it && it.start);
+    pmDraftWeeks_(freq, start);                                  // ตรวจความถี่/สัปดาห์เริ่มด้วยตัวเดียวกับตอนส่งเข้าปฏิทิน
+    var hours = it && it.hours !== '' && it.hours != null ? Number(it.hours) : 0;
+    if (isNaN(hours) || hours < 0 || hours > 999) throw new Error('แถวที่ ' + (n + 1) + ': ชั่วโมงต้องเป็นตัวเลข 0-999');
+    var key = task + '|' + freq;
+    if (seen[key]) throw new Error('แถวที่ ' + (n + 1) + ': หัวข้อ "' + task + '" ความถี่ ' + freq + ' ซ้ำกับแถวก่อนหน้า');
+    seen[key] = true;
+    out.push([m, task, freq, Math.floor(start), String((it && it.owner) || '').trim().slice(0, 60), hours]);
+  });
+  return { machine: m, rows: out };
+}
+
+/** บันทึกหัวข้อทั้งหมดของเครื่องเดียว (ทับของเดิมของเครื่องนั้นในปีนั้น) — ส่งรายการว่าง = ล้างเครื่องนี้ออกจากร่าง */
+function apiPmDraftSave(token, year, machine, items) {
+  var user = requireAuth_(token, 'LEAD');
+  year = pmYearArg_(year);
+  var ck = pmDraftCheck_(machine, items);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  var dropped = 0;
+  try {
+    if (pmLockedYears_()[String(year)]) throw new Error('แผนแม่บทปี ' + year + ' ล็อกไปแล้ว — แก้ร่างไม่ได้');
+    var sh = pmDraftSheet_(true);
+    if (sh.getLastRow() > 1) {
+      var vals = sh.getRange(2, 1, sh.getLastRow() - 1, PMDRAFT_HEAD.length).getValues();
+      for (var r = vals.length - 1; r >= 0; r--) {        // ลบจากล่างขึ้นบน กันเลขแถวเลื่อน
+        if (String(vals[r][0]).trim() === String(year) && canonical_(vals[r][1]) === ck.machine) { sh.deleteRow(r + 2); dropped++; }
+      }
+    }
+    if (ck.rows.length) {
+      var lines = ck.rows.map(function (x) { return [year, x[0], x[1], x[2], x[3], x[4], x[5]]; });
+      sh.getRange(sh.getLastRow() + 1, 1, lines.length, PMDRAFT_HEAD.length).setValues(lines);
+    }
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  writeAudit_('แก้ร่างแผนแม่บท ' + year, ck.machine + ' · ' + ck.rows.length + ' หัวข้อ (เดิม ' + dropped + ')', [], user.name);
+  return { ok: true, saved: ck.rows.length, replaced: dropped };
+}
+
+/** เขียนร่างของปีนี้ทับทั้งปี (ปีอื่นไม่แตะ) — items = {machine, task, freq, first, owner, hours} · เรียกภายใน lock แล้วเท่านั้น */
+function pmDraftReplaceYear_(year, items) {
+  var sh = pmDraftSheet_(true);
+  if (sh.getLastRow() > 1) {
+    var vals = sh.getRange(2, 1, sh.getLastRow() - 1, PMDRAFT_HEAD.length).getValues();
+    for (var r = vals.length - 1; r >= 0; r--) if (String(vals[r][0]).trim() === String(year)) sh.deleteRow(r + 2);
+  }
+  if (items.length) {
+    var lines = items.map(function (g) { return [year, g.machine, g.task, g.freq, g.first, g.owner, g.hours]; });
+    sh.getRange(sh.getLastRow() + 1, 1, lines.length, PMDRAFT_HEAD.length).setValues(lines);
+  }
+  SpreadsheetApp.flush();
+  return items.length;
+}
+
+/** ตั้งต้นร่างปีนี้จากแผนแม่บทที่ล็อกแล้วของปีก่อน: หัวข้อ/ความถี่/ชั่วโมง/ผู้รับผิดชอบเดิม สัปดาห์เริ่ม = สัปดาห์แรกที่เคยวางไว้
+   ร่างของปีนี้ไม่ว่างต้องยืนยันทับ (replace=true) — กันกดพลาดแล้วงานที่ตั้งไว้หาย */
+function apiPmDraftSeedLast(token, year, replace) {
+  var user = requireAuth_(token, 'LEAD');
+  year = pmYearArg_(year);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  var n = 0;
+  try {
+    var locks = pmLockedYears_();
+    if (locks[String(year)]) throw new Error('แผนแม่บทปี ' + year + ' ล็อกไปแล้ว — แก้ร่างไม่ได้');
+    if (!locks[String(year - 1)]) throw new Error('ปี ' + (year - 1) + ' ยังไม่มีแผนแม่บทที่ล็อกแล้วให้ใช้เป็นตั้งต้น');
+    if (pmDraftRows_(year).length && !replace) throw new Error('ร่างปี ' + year + ' มีหัวข้ออยู่แล้ว — ต้องยืนยันทับ');
+
+    var Y = String(year - 1), pack = pmRows_(), i = pmIdx_(pack.head), by = {}, order = [];
+    pack.rows.forEach(function (r) {
+      var o = pmObj_(r, i);
+      if (!o.master || o.master.slice(0, 4) !== Y) return;
+      var k = o.machine + '|' + o.task.trim() + '|' + o.freq;
+      if (!by[k]) { by[k] = { machine: o.machine, task: o.task.trim(), freq: o.freq, first: 99, owner: '', hours: 0, id: Infinity, alive: false }; order.push(k); }
+      var g = by[k], m = Number(o.master.slice(5, 7)), d = Number(o.master.slice(8, 10));
+      g.first = Math.min(g.first, (m - 1) * 4 + Math.min(Math.floor((d - 1) / 7), 3) + 1);
+      if (o.status !== PM_SKIP) g.alive = true;               // ทุกครั้งถูกยกเลิก (เช่น เครื่องเลิกใช้) = ไม่ยกไปปีหน้า
+      if (o.owner && !g.owner) g.owner = o.owner;
+      if (o.hours > g.hours) g.hours = o.hours;
+      var idn = Number((/\d+/.exec(o.id) || [Infinity])[0]);
+      if (idn < g.id) g.id = idn;
+    });
+    var items = order.map(function (k) { return by[k]; })
+      .filter(function (g) { return g.alive && PM_FREQS.indexOf(g.freq) > -1; })      // ไม่มีป้ายความถี่ = ไม่เดาให้ ต้องตั้งเอง
+      .sort(function (a, b) { return a.id - b.id; });
+    n = pmDraftReplaceYear_(year, items);
+  } finally {
+    lock.releaseLock();
+  }
+  writeAudit_('ตั้งต้นร่างแผนแม่บท ' + year + ' จากปี ' + (year - 1), n + ' หัวข้อ', [], user.name);
+  return { ok: true, seeded: n };
+}
+
+/** ตั้งต้นร่างปีนี้จากชีต "แผน PM" (รอบเป็นวัน → ความถี่ในฟอร์ม · วันครั้งแรกของปี → สัปดาห์เริ่ม) แทนการกางแล้วล็อกเลย
+   ผู้ใช้แก้หัวข้อ/ความถี่/สัปดาห์ในตัวแก้ร่างได้ก่อนส่งเข้าปฏิทิน · รอบที่ไม่ตรงความถี่ในฟอร์มเป๊ะ (เช่น 60 วัน) ปัดเป็นความถี่ใกล้สุด
+   ครั้งที่อยู่ในปฏิทินแล้วนับด้วย (ช่วยหาสัปดาห์เริ่ม) · งานที่หาความถี่ไม่ได้ส่งกลับใน skipped ให้ตั้งเอง · ร่างปีนี้ไม่ว่างต้องยืนยันทับ (replace=true) */
+function apiPmDraftSeedSheet(token, year, replace) {
+  var user = requireAuth_(token, 'LEAD');
+  year = pmYearArg_(year);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  var items = [], skipped = [], warnings = [];
+  try {
+    if (pmLockedYears_()[String(year)]) throw new Error('แผนแม่บทปี ' + year + ' ล็อกไปแล้ว — แก้ร่างไม่ได้');
+    if (pmDraftRows_(year).length && !replace) throw new Error('ร่างปี ' + year + ' มีหัวข้ออยู่แล้ว — ต้องยืนยันทับ');
+    var b = pmMasterBuild_(year), i = b.i, by = {}, order = [];
+    function put(machine, task, freq, day, owner, hours) {
+      var k = machine + '|' + task + '|' + freq;
+      if (!by[k]) { by[k] = { machine: machine, task: task, freq: freq, days: [], owner: '', hours: 0 }; order.push(k); }
+      var g = by[k];
+      g.days.push(day);
+      if (owner && !g.owner) g.owner = owner;
+      if (hours > g.hours) g.hours = hours;
+    }
+    b.add.forEach(function (r) {
+      put(r[i['เครื่องจักร']], String(r[i['งาน PM']]).trim(), String(r[i['ความถี่แผนแม่บท']] || ''), dayKey_(r[i['วันที่ตามแผนแม่บท']]),
+          String(r[i['ผู้รับผิดชอบ']] || ''), Number(r[i['ชั่วโมงที่วางแผน']]) || 0);
+    });
+    var noFreq = {}, noFreqOrder = [];
+    b.adopt.forEach(function (a) {
+      var o = pmObj_(b.pack.rows[a.k], i);
+      if (a.f) return put(o.machine, o.task.trim(), a.f, a.d, o.owner, o.hours || 0);
+      var k = o.machine + '|' + o.task.trim();                    // ไม่อยู่ในชีตแผน PM → เดาความถี่จากระยะห่างของวัน
+      if (!noFreq[k]) { noFreq[k] = { machine: o.machine, task: o.task.trim(), days: [], owner: '', hours: 0 }; noFreqOrder.push(k); }
+      noFreq[k].days.push(a.d);
+      if (o.owner && !noFreq[k].owner) noFreq[k].owner = o.owner;
+      if ((o.hours || 0) > noFreq[k].hours) noFreq[k].hours = o.hours || 0;
+    });
+    noFreqOrder.forEach(function (k) {
+      var g = noFreq[k], f = pmGuessFreq_(g.days);
+      if (f) put(g.machine, g.task, f, g.days.slice().sort()[0], g.owner, g.hours);
+      else skipped.push(g.machine + ' · ' + g.task + ' — ไม่มีรอบในชีตแผน PM และมีครั้งเดียวในปฏิทิน จึงเดาความถี่ไม่ได้ ตั้งเองในร่าง');
+    });
+    order.forEach(function (k) {
+      var g = by[k], first = g.days.slice().sort()[0], m = Number(first.slice(5, 7)), d = Number(first.slice(8, 10));
+      items.push({ machine: g.machine, task: g.task, freq: g.freq, owner: g.owner, hours: g.hours,
+                   first: (m - 1) * 4 + Math.min(Math.floor((d - 1) / 7), 3) + 1 });
+    });
+    skipped = b.skipped.concat(skipped);
+    warnings = b.warnings;
+    pmDraftReplaceYear_(year, items);
+  } finally {
+    lock.releaseLock();
+  }
+  writeAudit_('ตั้งต้นร่างแผนแม่บท ' + year + ' จากชีตแผน PM', items.length + ' หัวข้อ · ข้าม ' + skipped.length, [], user.name);
+  return { ok: true, seeded: items.length, skipped: skipped, warnings: warnings };
+}
+
+/** ส่งร่างเข้าปฏิทิน — commit=false ดูตัวอย่าง (หัวหน้างานขึ้นไป) · commit=true ล็อกจริง (ผู้จัดการเท่านั้น) */
+function apiPmDraftPublish(token, year, commit) {
+  requireAuth_(token, commit ? 'ADMIN' : 'LEAD');
+  year = pmYearArg_(year);
+  var rows = pmDraftRows_(year).map(function (d) {
+    return { machine: d.machine, task: d.task, freq: d.freq, weeks: pmDraftWeeks_(d.freq, d.start), owner: d.owner, hours: d.hours };
+  });
+  if (!rows.length) throw new Error('ร่างปี ' + year + ' ยังไม่มีหัวข้อ — เลือกเครื่องแล้วเพิ่มหัวข้อก่อน');
+  return pmImportRun_(token, year, rows, commit, 'ส่งร่างแผนแม่บท PM ปี {Y} เข้าปฏิทิน');
+}
+
+/* เดาความถี่ของงานที่ไม่มีป้ายความถี่ (แถวรับรองจากปฏิทินเก่าที่ไม่อยู่ในชีตแผน) จากระยะห่างกลางของวันแม่บท */
+function pmGuessFreq_(dates) {
+  if (dates.length < 2) return '';
+  var gaps = [];
+  dates.slice().sort().forEach(function (d, k, a) { if (k) gaps.push(pmDayNum_(d) - pmDayNum_(a[k - 1])); });
+  gaps.sort(function (a, b) { return a - b; });
+  return pmFreqOfDays_(gaps[Math.floor(gaps.length / 2)]);
+}
+
+/** แผนแม่บทของปี เทียบกับที่เกิดขึ้นจริง รายครั้ง — หน้าที่ออดิทเปิดดู (อ่านอย่างเดียว ทุกบทบาทรวม DCC) */
+function apiPmMaster(token, year) {
+  var viewer = requireAuth_(token, undefined, true);
+  if (viewer.role === 'TV') throw new Error('บัญชี TV ไม่มีสิทธิ์ดูหน้านี้');   // จอทีวีไม่ใช่หน้าของออดิท
+  year = pmYearArg_(year);
+  var Y = String(year), locks = pmLockedYears_(), lk = locks[Y] || null;
+  var pack = pmRows_(), i = pmIdx_(pack.head), today = dayKey_(new Date());
+  var groups = {}, extra = [];
+  pack.rows.forEach(function (r) {
+    var o = pmObj_(r, i);
+    if (!o.planned) return;
+    if (o.master) {
+      if (o.master.slice(0, 4) !== Y) return;
+      // ความถี่อยู่ในกุญแจด้วย: งานเดียวกันมีตรวจทุกสัปดาห์ + ทุก 3 เดือนในสัปดาห์เดียวกันได้ เป็นคนละครั้ง
+      var k = o.machine + '|' + o.task.trim() + '|' + o.freq + '|' + o.master;
+      (groups[k] = groups[k] || []).push(o);
+    } else if (lk && o.planned.slice(0, 4) === Y) {
+      extra.push(o);
+    }
+  });
+
+  var items = Object.keys(groups).map(function (k) {
+    var g = groups[k].sort(function (a, b) { return a.planned.localeCompare(b.planned); });
+    var moved = g.filter(function (x) { return x.status === PM_MOVED; });
+    var live = g.filter(function (x) { return x.status !== PM_MOVED; });
+    var cur = live.length ? live[live.length - 1] : g[g.length - 1];
+    var reasons = moved.map(function (x) { return x.reason; }).filter(Boolean);
+    if (cur.status === PM_SKIP && cur.reason) reasons.push(cur.reason);
+    var base = g.filter(function (x) { return x.hours > 0; })[0] || cur;   // แถวชดเชยของสายเก่าไม่มีชั่วโมง — ใช้ของแถวที่มี
+    return { id: cur.id, machine: cur.machine, task: cur.task, kind: base.kind, hours: base.hours,
+             owner: cur.owner, master: cur.master, due: pmWeekEnd_(cur.master), freq: cur.freq,
+             planned: cur.planned, actual: cur.actual,
+             status: cur.status, ticketId: cur.ticketId, moves: moved.length,
+             shift: pmDayNum_(cur.planned) - pmDayNum_(cur.master), reasons: reasons };
+  }).sort(function (a, b) {
+    return a.master.localeCompare(b.master) || a.machine.localeCompare(b.machine) || a.task.localeCompare(b.task);
+  });
+
+  // ป้ายความถี่ที่ว่าง → เดาจากระยะห่างของวันแม่บทในงานเดียวกัน
+  var datesOf = {};
+  items.forEach(function (x) { if (!x.freq) (datesOf[x.machine + '|' + x.task.trim()] = datesOf[x.machine + '|' + x.task.trim()] || []).push(x.master); });
+  items.forEach(function (x) { if (!x.freq) x.freq = pmGuessFreq_(datesOf[x.machine + '|' + x.task.trim()]); });
+
+  var act = items.filter(function (x) { return x.status !== PM_SKIP; });
+  var done = act.filter(function (x) { return x.status === PM_DONE; });
+  var onMaster = done.filter(function (x) { return x.actual && x.actual <= x.due; });
+  var open = act.filter(function (x) { return x.status !== PM_DONE; });
+  extra.sort(function (a, b) { return a.planned.localeCompare(b.planned) || a.machine.localeCompare(b.machine); });
+  return {
+    year: year, locked: lk, lockedYears: Object.keys(locks).sort(), items: items,
+    extra: extra.map(function (x) {
+      return { id: x.id, machine: x.machine, task: x.task, kind: x.kind, hours: x.hours,
+               planned: x.planned, actual: x.actual, status: x.status };
+    }),
+    summary: {
+      total: items.length, active: act.length, done: done.length, onMaster: onMaster.length,
+      shifted: items.filter(function (x) { return x.moves > 0; }).length,
+      cancelled: items.length - act.length,
+      overdue: open.filter(function (x) { return x.planned < today; }).length,
+      hours: act.reduce(function (a, x) { return a + (x.hours || 0); }, 0),
+      extra: extra.length,
+      // ทำทันแผนแม่บทกี่ % = เสร็จ "ไม่เกินสัปดาห์ของวันแม่บท" ÷ ครั้งที่ไม่ถูกยกเลิก (เลื่อนไปสัปดาห์อื่นแล้วทำ = ไม่นับ)
+      rate: act.length ? Math.round(onMaster.length / act.length * 100) : null,
+      doneRate: act.length ? Math.round(done.length / act.length * 100) : null
+    }
+  };
 }
 
 /* ═══════════ ความคิดเห็นต่อฝ่ายซ่อมบำรุง ═══════════
@@ -3936,8 +6185,16 @@ var CHECK_HEAD = ['เครื่อง', 'ฟอร์ม', 'รหัสเ�
                   'ชนิด', 'std', 'min', 'max', 'หน่วย', 'tol', 'หมายเหตุ'];
 
 /** { ชื่อเครื่อง: { form, groups: [{group, fields:[...]}] } } — ไม่มีชีตก็คืนค่าว่าง */
+/** ไฟล์พารามิเตอร์เป็นเจ้าของเช็คลิสต์ (ฟอร์มถูกสร้างจากที่นั่น) — มีที่นั่นก็อ่านที่นั่น ไม่มีค่อยใช้ชีตของ CMMS เอง
+    เปิดไฟล์นั้นไม่ได้ (ไม่มีสิทธิ์/ID ผิด) ก็ถอยกลับมาใช้ของ CMMS ไม่ให้หน้าพารามิเตอร์ล่ม */
+function paramChecklistSheet_() {
+  var own = null;
+  try { own = paramSS_().getSheetByName(PARAM_SHEET_CHECK); } catch (e) { own = null; }
+  return own && own.getLastRow() > 1 ? own : ss_().getSheetByName(PARAM_SHEET_CHECK);
+}
+
 function paramChecklist_() {
-  var sh = ss_().getSheetByName(PARAM_SHEET_CHECK);
+  var sh = paramChecklistSheet_();
   var out = {};
   if (!sh || sh.getLastRow() < 2) return out;
 
@@ -4201,7 +6458,7 @@ function paramLabels_(def) {
 /** ข้อมูลทั้งหมดที่หน้าเว็บต้องใช้ในการเรียกครั้งเดียว
     machines ได้จากข้อมูลจริง ไม่ใช่ทะเบียนของ CMMS — เครื่องที่ไม่มีใครกรอกค่าไม่ต้องขึ้นให้เลือก */
 function apiParamData(token, machine, fromYmd, toYmd) {
-  requireAuth_(token);
+  requireAuth_(token, undefined, true);
 
   var sh = paramLogSheet_();
   if (sh.getLastRow() < 2) {
@@ -4374,6 +6631,13 @@ function paramCmmsName_(id, name) {
   return '';
 }
 
+/** { ชื่อเครื่องในทะเบียน: ลิงก์ฟอร์มพารามิเตอร์ } เฉพาะเครื่องที่ตั้งไว้ */
+function paramLinkMap_() {
+  var out = {}, links = machineLinks_();
+  machines_().forEach(function (m) { var l = links[m.name.toLowerCase()]; if (l && l.param) out[m.name] = l.param; });
+  return out;
+}
+
 function paramState_(log, alerts) {
   if (!log) return 'none';
   if (String(log.status).indexOf('หยุด') > -1) return 'stop';
@@ -4382,7 +6646,7 @@ function paramState_(log, alerts) {
 
 /** การ์ดสถานะทุกเครื่อง - เรียกครั้งเดียวตอนเปิดหน้า */
 function apiParamStatus(token) {
-  requireAuth_(token);
+  var viewer = requireAuth_(token, undefined, true);
   var defs = paramDefs_();
   var ids = Object.keys(defs);
   if (!ids.length) {
@@ -4429,9 +6693,11 @@ function apiParamStatus(token) {
 
   return {
     machines: out,
+    canApprove: paramCanApprove_(viewer),            // หน้าการ์ดจะโชว์ช่องติ๊กรับรองหลายเครื่องไหม (เซิร์ฟเวอร์ตรวจสิทธิ์ซ้ำตอนกดรับรองจริง)
     round: newest ? newest.round : '',
     asOf: newest ? newest.date : '',
     formUrl: String(cfg_('ลิงก์ฟอร์มพารามิเตอร์', PARAM_FORM_URL)),
+    links: paramLinkMap_(),                      // ลิงก์ฟอร์มพารามิเตอร์รายเครื่อง { ชื่อเครื่อง: url } — มีเฉพาะเครื่องที่ตั้งไว้ (ไม่มี = ใช้ลิงก์กลาง)
     external: !!prop_('PARAM_SHEET_ID'),
     /* ยังไม่มีพิกัดมาตรฐานให้เทียบสักเครื่อง = หน้าจอดูค่าได้ แต่ยังตัดสินผ่าน/ไม่ผ่านไม่ได้
        ต้องบอกไว้ ไม่งั้นทุกเครื่องขึ้นเขียวแล้วคนเข้าใจว่าระบบตรวจให้แล้ว */
@@ -4495,7 +6761,7 @@ function paramApprovals_() {
 }
 
 function paramCanApprove_(user) {
-  return ['LEAD', 'ENG', 'ADMIN'].indexOf(String(user.role).toUpperCase()) > -1;
+  return (RANK[String(user.role).toUpperCase()] || 0) >= RANK.LEAD;
 }
 
 /** รับรอง (หรือตีกลับ) ค่าของรอบหนึ่ง — คืนรายละเอียดเครื่องชุดใหม่ให้หน้าจอวาดต่อ */
@@ -4546,9 +6812,115 @@ function apiParamApprove(token, id, payload) {
   return apiParamMachine(token, id, 7);
 }
 
+/* รับรองหลายรอบของเครื่องเดียวในครั้งเดียว + หมายเหตุเดียวใช้กับทุกรอบ (เดิมต้องรับรองทีละรอบและรับรองได้เฉพาะรอบล่าสุด รอบเก่าที่ค้างจึงค้างตลอด)
+   กติกาเท่ากับ apiParamApprove: เฉพาะหัวหน้างานขึ้นไป · รอบที่ตัวเองลงบันทึกรับรองเองไม่ได้ (ข้ามและบอกกลับ ไม่ทำให้ทั้งชุดล้ม)
+   ข้ามเพิ่ม: รอบที่รับรองแล้ว (กดซ้ำไม่เขียนซ้ำ) · รอบที่ไม่มีในบันทึกของเครื่องนี้ · เขียนทีเดียวใต้ล็อกเดียว ทุกแถวมีผู้รับรองและเวลาเดียวกัน
+   รับรองอย่างเดียว — ตีกลับต้องเป็นรายรอบ เพราะต้องดูค่าของรอบนั้นก่อน */
+var PARAM_BULK_MAX = 50;          // เท่ากับจำนวนรอบสูงสุดที่ตารางประวัติแสดง (apiParamMachine จำกัดที่ 50)
+
+/** แกนกลางของการรับรองหลายรายการ — items = [{id, date, round}] · ผู้เรียกตรวจสิทธิ์/เพดาน/หมายเหตุมาแล้ว
+    ข้ามพร้อมบอกเหตุ (ไม่ทำให้ทั้งชุดล้ม): รอบที่ตัวเองลงบันทึก · รับรองแล้ว · ไม่มีในบันทึกของเครื่องนั้น · ซ้ำ
+    เขียนทีเดียวใต้ล็อกเดียว ทุกแถวผู้รับรอง/เวลาเดียวกัน เขียนตามชื่อหัวคอลัมน์ (ไม่ผูกตำแหน่ง) */
+function paramApproveRounds_(user, items, note) {
+  var logs = paramLogs_(), oks = paramApprovals_();
+  var seen = {}, rows = [], skipped = [];
+  items.forEach(function (r) {
+    var id = String(r.id || '').trim(), date = String(r.date || '').trim(), round = String(r.round || '').trim();
+    var key = paramRoundKey_(id, date, round);
+    if (!id || !date || seen[key]) return;                // เลือกซ้ำ/แถวว่าง ไม่ใช่เรื่องต้องแจ้ง
+    seen[key] = 1;
+    var mine = logs.filter(function (x) { return x.machine === id && x.date === date && String(x.round) === round; });
+    var base = { id: id, date: date, round: round };
+    if (!mine.length) { skipped.push(Object.assign(base, { why: 'ไม่พบรอบนี้ในบันทึกของเครื่อง' })); return; }
+    var who = mine[mine.length - 1].operator;
+    if (who && who === user.name) { skipped.push(Object.assign(base, { why: 'คุณเป็นคนลงบันทึกรอบนี้เอง' })); return; }
+    if (oks[key] && oks[key].result === PARAM_OK_RESULTS[0]) { skipped.push(Object.assign(base, { why: 'รับรองแล้ว' })); return; }
+    rows.push(base);
+  });
+
+  if (rows.length) {
+    var tz = Session.getScriptTimeZone();
+    var lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      var sh = paramOkSheet_(true);
+      var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (h) { return String(h || '').trim(); });
+      var at = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm:ss');
+      var values = rows.map(function (r) {
+        var row = { 'เครื่องจักร': r.id, 'วันที่': r.date, 'รอบ': r.round, 'ผล': PARAM_OK_RESULTS[0],
+                    'ผู้รับรอง': user.name, 'หมายเหตุ': deFormula_(note), 'รับรองเมื่อ': at };
+        return head.map(function (h) { return row[h] === undefined ? '' : row[h]; });
+      });
+      sh.getRange(sh.getLastRow() + 1, 1, values.length, head.length).setValues(values);   // เขียนครั้งเดียวจบ ไม่ appendRow ทีละแถว
+    } finally {
+      lock.releaseLock();
+    }
+  }
+  return { approved: rows.length, skipped: skipped };
+}
+
+function paramBulkNote_(v) {
+  var note = String(v == null ? '' : v).replace(/[\u0000-\u001F]/g, ' ').trim();
+  if (note.length > 300) throw new Error('หมายเหตุยาวเกิน 300 ตัวอักษร');
+  return note;
+}
+
+function paramBulkUser_(token) {
+  var user = requireAuth_(token);
+  if (!paramCanApprove_(user)) {
+    throw new Error('เฉพาะหัวหน้างานหรือวิศวกรเท่านั้นที่รับรองค่าได้');
+  }
+  return user;
+}
+
+/** หลายรอบของเครื่องเดียว (ตารางประวัติ) */
+function apiParamApproveMany(token, id, payload) {
+  var user = paramBulkUser_(token);
+  id = String(id || '').trim();
+  payload = payload || {};
+  var list = Array.isArray(payload.rounds) ? payload.rounds : [];
+  if (!list.length) throw new Error('ยังไม่ได้เลือกรอบที่จะรับรอง');
+  if (list.length > PARAM_BULK_MAX) throw new Error('รับรองได้ครั้งละไม่เกิน ' + PARAM_BULK_MAX + ' รอบ');
+  var note = paramBulkNote_(payload.note);
+  if (!paramDefs_()[id]) throw new Error('ไม่พบเครื่อง "' + id + '" ในชีต ' + PARAM_SHEET_DEFS);
+
+  var res = paramApproveRounds_(user, list.map(function (r) { return { id: id, date: r && r.date, round: r && r.round }; }), note);
+  var out = apiParamMachine(token, id, 7);
+  out.bulk = res;
+  return out;
+}
+
+/** รอบล่าสุดของหลายเครื่อง (หน้าการ์ด) — payload = {ids: ['EXT3-110', ...], note}
+    "รอบล่าสุด" หาจากบันทึกของเครื่องนั้นที่ server ไม่ใช่ค่าที่หน้าเว็บส่งมา จึงรับรองรอบเก่า/รอบที่ไม่มีอยู่ผ่านทางนี้ไม่ได้
+    คืนสถานะการ์ดชุดใหม่พร้อม bulk ให้หน้าเว็บวาดต่อ */
+function apiParamApproveLatest(token, payload) {
+  var user = paramBulkUser_(token);
+  payload = payload || {};
+  var ids = Array.isArray(payload.ids) ? payload.ids.map(function (x) { return String(x || '').trim(); }).filter(String) : [];
+  if (!ids.length) throw new Error('ยังไม่ได้เลือกเครื่องที่จะรับรอง');
+  if (ids.length > PARAM_BULK_MAX) throw new Error('รับรองได้ครั้งละไม่เกิน ' + PARAM_BULK_MAX + ' เครื่อง');
+  var note = paramBulkNote_(payload.note);
+
+  var latest = {};
+  paramLogs_().forEach(function (x) { latest[x.machine] = x; });         // เรียงเก่า→ใหม่ ตัวท้ายคือล่าสุด
+  var defs = paramDefs_(), items = [], pre = [];
+  ids.forEach(function (id) {
+    if (!defs[id]) { pre.push({ id: id, date: '', round: '', why: 'ไม่พบเครื่องในระบบพารามิเตอร์' }); return; }
+    var l = latest[id];
+    if (!l) { pre.push({ id: id, date: '', round: '', why: 'ยังไม่มีบันทึกของเครื่องนี้' }); return; }
+    items.push({ id: id, date: l.date, round: l.round });
+  });
+
+  var res = paramApproveRounds_(user, items, note);
+  res.skipped = pre.concat(res.skipped);
+  var out = apiParamStatus(token);
+  out.bulk = res;
+  return out;
+}
+
 /** รายละเอียดเครื่องเดียว - ค่าที่วัดเทียบมาตรฐานทีละค่า + ประวัติย้อนหลัง */
 function apiParamMachine(token, id, history) {
-  requireAuth_(token);
+  requireAuth_(token, undefined, true);
   id = String(id || '').trim();
   var d = paramDefs_()[id];
   if (!d) throw new Error('ไม่พบเครื่อง "' + id + '" ในชีต ' + PARAM_SHEET_DEFS);
@@ -4612,9 +6984,9 @@ function apiParamMachine(token, id, history) {
     code: d.code || '',
     /* การรับรองของรอบล่าสุด — ไม่มี = ยังไม่มีใครตรวจ ซึ่งต่างจาก "ตรวจแล้วไม่ผ่าน" */
     approval: log ? (oks[paramRoundKey_(id, log.date, log.round)] || null) : null,
-    canApprove: paramCanApprove_(requireAuth_(token)),
-    approveSelf: !!(log && log.operator && log.operator === requireAuth_(token).name),
-    formUrl: String(cfg_('ลิงก์ฟอร์มพารามิเตอร์', PARAM_FORM_URL))
+    canApprove: paramCanApprove_(requireAuth_(token, undefined, true)),
+    approveSelf: !!(log && log.operator && log.operator === requireAuth_(token, undefined, true).name),
+    formUrl: String(paramLinkMap_()[paramCmmsName_(id, d.name)] || cfg_('ลิงก์ฟอร์มพารามิเตอร์', PARAM_FORM_URL))
   };
 }
 
@@ -4689,7 +7061,10 @@ var MSTATUS_HEAD  = ['เวลาบันทึก', 'เครื่องจ
 var MSTATUS_RUN   = 'เดินปกติ';
 var MSTATUS_STOP  = 'หยุดเสีย';
 var MSTATUS_PLAN  = 'หยุดตามแผน PM';
-var MSTATUS_ALL   = [MSTATUS_RUN, MSTATUS_STOP, MSTATUS_PLAN];
+/* หยุดเพราะไม่มีแผนผลิต/ไม่มีออเดอร์ — เครื่องไม่ได้เสียและไม่ได้ทำ PM จึงเป็นอีกสถานะ ไม่ใช่ของเสีย (ไม่ลง Availability)
+   และไม่นับเป็นชั่วโมงที่เครื่องเดิน (MTBF) · แยกจาก PM เพื่อให้รู้ว่าเวลาหยุดที่วางแผนไว้ แบ่งเป็น PM เท่าไร ไม่มีงานผลิตเท่าไร */
+var MSTATUS_PROD  = 'หยุดตามแผนผลิต';
+var MSTATUS_ALL   = [MSTATUS_RUN, MSTATUS_STOP, MSTATUS_PLAN, MSTATUS_PROD];
 
 /* แถวเก่าเขียนไว้แค่ว่า "หยุด" ตอนที่ยังมีสองสถานะ แปลงตอนอ่านไม่ใช่ไปไล่แก้ของเดิม
    ชีตนี้เป็น append-only ตามข้อกำหนด ISO การย้อนไปแก้ถ้อยคำในแถวที่บันทึกไปแล้ว
@@ -4760,7 +7135,7 @@ function machineStatus_() {
    คืนจำนวนวันที่มีข้อมูลจริงมาด้วยเสมอ ตัวเลข Availability ที่คิดจากข้อมูล 3 วัน
    ไม่ได้แปลว่าเครื่องดี มันแปลว่ายังไม่รู้ — ต้องบอกให้คนอ่านรู้ด้วย ไม่ใช่โชว์แต่ % */
 function apiMachineUptime(token, year, month) {
-  requireAuth_(token, 'LEAD');
+  requireAuth_(token, 'LEAD', true);
 
   /* server เป็นคนประกอบช่วงเวลาเอง ไม่รับวันที่สำเร็จรูปจากหน้าเว็บ
      เบราว์เซอร์สร้างขอบเดือนด้วยโซนเวลาของเครื่องตัวเอง เครื่องที่ตั้งเป็น UTC
@@ -4824,7 +7199,7 @@ function apiMachineUptime(token, year, month) {
     var mStart = list[0].at > from ? list[0].at : from;
     if (mStart >= to) return;                        // ไม่มีข้อมูลของเครื่องนี้ในหน้าต่างที่ขอ
 
-    var stopMs = 0, planMs = 0, breakdowns = 0, cur = null, curAt = null;
+    var stopMs = 0, planMs = 0, prodMs = 0, breakdowns = 0, cur = null, curAt = null;
 
     list.forEach(function (e) {
       if (cur && curAt && e.at > curAt) {
@@ -4833,6 +7208,7 @@ function apiMachineUptime(token, year, month) {
         if (b > a) {
           if (cur === MSTATUS_STOP) stopMs += b - a;
           else if (cur === MSTATUS_PLAN) planMs += b - a;
+          else if (cur === MSTATUS_PROD) prodMs += b - a;
         }
       }
       /* นับเฉพาะการเสียที่เกิดในหน้าต่างนี้ — เดิมนับทุกเหตุการณ์ในชีต
@@ -4850,18 +7226,19 @@ function apiMachineUptime(token, year, month) {
       if (to > a2) {
         if (cur === MSTATUS_STOP) stopMs += to - a2;
         else if (cur === MSTATUS_PLAN) planMs += to - a2;
+        else if (cur === MSTATUS_PROD) prodMs += to - a2;
       }
     }
 
     var spanMs = Math.max(0, to - mStart);
-    var upMs = Math.max(0, spanMs - stopMs - planMs);
+    var upMs = Math.max(0, spanMs - stopMs - planMs - prodMs);
     var h = function (ms) { return Math.round(ms / 36e5 * 10) / 10; };
 
     out.push({
       machine: name,
       days: Math.round(spanMs / 864e5 * 10) / 10,     // จำนวนวันของเครื่องนี้ ไม่ใช่ของทั้งโรงงาน
       hoursSpan: h(spanMs), hoursDown: h(stopMs),
-      hoursPlanned: h(planMs), hoursUp: h(upMs),
+      hoursPlanned: h(planMs), hoursProd: h(prodMs), hoursUp: h(upMs),
       breakdowns: breakdowns,
       /* Availability นับเฉพาะการหยุดที่ไม่ได้วางแผน ตามนิยามที่ใช้กันทั่วไป
          รวมการหยุดตามแผนเข้าไปด้วยจะได้ตัวเลขที่ลงโทษการทำ PM ซึ่งผิดวัตถุประสงค์ */
@@ -4882,7 +7259,7 @@ function apiMachineUptime(token, year, month) {
 
 /** สถานะล่าสุดของทุกเครื่อง — ฝั่งจอเอาไปต่อกับทะเบียนและใบแจ้งซ่อมที่โหลดไว้แล้วเอง */
 function apiMachineLog(token) {
-  var user = requireAuth_(token);
+  var user = requireAuth_(token, undefined, true);
   /* ส่งสถานีกลับไปด้วย ฝั่งจอจะได้รู้ว่าเครื่องไหนกดได้โดยไม่ต้องเดาจากชีต Users
      (เป็นแค่การซ่อนปุ่มให้ถูก ตัวกันจริงคือ canTouchMachine_ ที่ server) */
   return { statuses: machineStatus_(), options: MSTATUS_ALL, station: user.station || '' };
@@ -5039,12 +7416,72 @@ function tlRoundTime_(round) {
   return ('0' + h).slice(-2) + ':00';
 }
 
+/* สถานะเดิน/หยุดของเครื่องเดียวในช่วง [from, to] — คืนแถบช่วงเวลา + เหตุการณ์เปลี่ยนสถานะ + ตัวเลขสรุป
+   ใช้เกณฑ์เดียวกับ apiMachineUptime (เรียงตามเวลาที่เกิดจริง · ทิ้งสถานะที่ไม่รู้จัก ·
+   Availability นับเฉพาะ "หยุดเสีย") เพื่อให้หน้าไทม์ไลน์กับรายงาน Availability ไม่ขัดกัน
+   ช่วงก่อนเหตุการณ์แรกของเครื่อง = ไม่รู้ ไม่ใช่ "เดิน" — ไม่วาดแถบ และไม่นับเข้าตัวหาร */
+function tlStatus_(name, from, to) {
+  var none = { bands: [], events: [], stats: null };
+  if (!(to > from)) return none;
+  var sh;
+  try { sh = mstatusSheet_(false); } catch (e) { return none; }
+  if (!sh || sh.getLastRow() < 2) return none;
+  var vals = sh.getDataRange().getValues();
+  var head = vals.shift().map(function (h) { return String(h || '').trim(); });
+  var ix = {};
+  head.forEach(function (h, i) { ix[h] = i; });
+  var g = function (r, n) { return ix[n] === undefined ? '' : r[ix[n]]; };
+
+  var evs = vals.map(function (r) {
+    var raw = String(g(r, 'เครื่องจักร') || '').trim(), st = String(g(r, 'สถานะ') || '').trim();
+    return {
+      machine: canonical_(raw) || raw, status: MSTATUS_LEGACY[st] || st,
+      at: toDate_(g(r, 'เวลาที่เกิดจริง')) || toDate_(g(r, 'เวลาบันทึก')),
+      note: String(g(r, 'สาเหตุ/อาการ') || '').trim(), by: String(g(r, 'ผู้บันทึก') || '').trim()
+    };
+  }).filter(function (e) {
+    return e.machine === name && e.at && MSTATUS_ALL.indexOf(e.status) > -1;
+  }).sort(function (a, b) { return a.at - b.at; });
+  if (!evs.length) return none;
+
+  var bands = [], events = [], cur = null, curAt = null, breakdowns = 0;
+  var clip = function (st, a0, b0) {
+    var a = a0 < from ? from : a0, b = b0 > to ? to : b0;
+    if (!(b > a)) return;
+    var last = bands[bands.length - 1];
+    if (last && last.status === st && last.e === a.getTime()) last.e = b.getTime();
+    else bands.push({ s: a.getTime(), e: b.getTime(), status: st });
+  };
+  evs.forEach(function (e) {
+    if (cur && e.at > curAt) clip(cur, curAt, e.at);
+    if (e.at >= from && e.at <= to) {
+      events.push(e);
+      if (e.status === MSTATUS_STOP && cur !== MSTATUS_STOP) breakdowns++;
+    }
+    cur = e.status; curAt = e.at;
+  });
+  if (cur && to > curAt) clip(cur, curAt, to);
+
+  var ms = {}, known = 0;
+  bands.forEach(function (b) { ms[b.status] = (ms[b.status] || 0) + (b.e - b.s); known += b.e - b.s; });
+  var h1 = function (x) { return Math.round((x || 0) / 36e5 * 10) / 10; };
+  return {
+    bands: bands, events: events,
+    stats: {
+      hoursKnown: h1(known), hoursWindow: h1(to - from),
+      hoursDown: h1(ms[MSTATUS_STOP]), hoursPlan: h1(ms[MSTATUS_PLAN]), hoursProd: h1(ms[MSTATUS_PROD]),
+      breakdowns: breakdowns,
+      availability: known ? Math.round((known - (ms[MSTATUS_STOP] || 0)) / known * 1000) / 10 : null
+    }
+  };
+}
+
 /**
  * เหตุการณ์ทั้งหมดของเครื่องหนึ่งในช่วงวันที่กำหนด เรียงใหม่ -> เก่า
  * @param {string} machine ชื่อเครื่องในทะเบียน CMMS
  */
 function apiTimeline(token, machine, fromYmd, toYmd) {
-  requireAuth_(token);
+  requireAuth_(token, undefined, true);
   var name = canonical_(machine);
   if (!name) throw new Error('ต้องเลือกเครื่องจักรก่อน');
 
@@ -5084,12 +7521,16 @@ function apiTimeline(token, machine, fromYmd, toYmd) {
       var o = pmObj_(r, i);
       if (canonical_(o.machine) !== name) return;
       if (o.planned >= from && o.planned <= to && o.status !== PM_DONE) {
+        /* ยกเลิก/เลื่อนแสดงเหตุผลด้วย — ไม่งั้นแถวสีเดียวกันสามแถวติดกันดูเหมือนข้อมูลเพี้ยน */
+        var why = (o.status === PM_SKIP || o.status === PM_MOVED) && o.reason ? ' · ' + o.reason : '';
         tlPush_(out, o.planned + ' 00:00', 'pm', 'PM ตามแผน: ' + o.task,
-          o.status + (o.owner ? ' · ' + o.owner : ''), o.id, o.status === PM_MOVED);
+          o.status + (o.owner ? ' · ' + o.owner : '') + why, o.id, o.status === PM_MOVED);
       }
+      /* เฉพาะแถวที่เสร็จแล้วจริง (pmObj_ คืน actual เฉพาะสถานะ "เสร็จแล้ว") · บอกวันที่วางแผนไว้ด้วยเมื่อทำคนละวัน
+         ข้อมูล PM เก็บเป็นวัน ไม่มีเวลา — ปลายทางแสดง "ทั้งวัน" แทน 00:00 */
       if (o.actual && o.actual >= from && o.actual <= to) {
         tlPush_(out, o.actual + ' 00:00', 'pm', 'ทำ PM เสร็จ: ' + o.task,
-          o.owner || '', o.id, false);
+          (o.owner || '') + (o.planned && o.planned !== o.actual ? (o.owner ? ' · ' : '') + 'วางแผนไว้ ' + o.planned : ''), o.id, false);
       }
     });
   } catch (e) {}
@@ -5137,8 +7578,29 @@ function apiTimeline(token, machine, fromYmd, toYmd) {
     }
   } catch (e) {}
 
+  /* ── สถานะเดิน/หยุด ── ทั้งเป็นเหตุการณ์บนแกนเวลา และเป็นแถบช่วงเวลาให้หน้าไทม์ไลน์วาด
+     ปลายช่วงไม่เกิน "ตอนนี้" — วันนี้ยังไม่จบ ห้ามนับชั่วโมงในอนาคตเป็นเวลาเดิน */
+  var bands = [], stats = null;
+  try {
+    var p = function (ymd, endOfDay) {
+      var a = ymd.split('-');
+      return endOfDay ? new Date(+a[0], +a[1] - 1, +a[2], 23, 59, 59, 999) : new Date(+a[0], +a[1] - 1, +a[2]);
+    };
+    var now = new Date(), end = p(to, true);
+    var st = tlStatus_(name, p(from, false), end > now ? now : end);
+    /* ส่งเป็นข้อความเวลาตามโซนของสคริปต์ (แบบเดียวกับ events) ไม่ใช่ epoch —
+       เบราว์เซอร์ที่ตั้งโซนเวลาอื่นจะวาดแถบเหลื่อมจากเหตุการณ์ถ้าแปลงเอง */
+    var wall = function (ms) { return Utilities.formatDate(new Date(ms), tz, 'yyyy-MM-dd HH:mm'); };
+    bands = st.bands.map(function (b) { return { s: wall(b.s), e: wall(b.e), status: b.status }; });
+    stats = st.stats;
+    st.events.forEach(function (e) {
+      tlPush_(out, stamp(e.at), 'status', 'สถานะเครื่อง: ' + e.status,
+        (e.note || '') + (e.by ? (e.note ? ' · ' : '') + e.by : ''), '', e.status === MSTATUS_STOP);
+    });
+  } catch (e) {}
+
   out.sort(function (a, b) { return b.at.localeCompare(a.at); });
-  return { machine: name, from: from, to: to, events: out };
+  return { machine: name, from: from, to: to, events: out, bands: bands, stats: stats };
 }
 
 /* ─────────── แจ้งเตือนอีเมล ─────────── */
@@ -5210,6 +7672,7 @@ function canonTech_(v) {
    หน้าตาบนหน้าจอเหมือนกันเป๊ะ — การ์ดว่าง ๆ ที่ไม่มี error ให้จับ
    อ่านอย่างเดียว ไม่แก้ไฟล์ไหนทั้งนั้น */
 function sourceAudit() {
+  ownerOnly_();
   var NL = '\n', out = [], reg = machines_();
   out.push('ทะเบียนเครื่องจักร: ' + reg.length + ' เครื่อง' +
     (reg.length ? '' : ' — ยังไม่ได้รัน setup() หรือชีตยังว่าง'));
@@ -5303,6 +7766,7 @@ var OWNER_FILL = {
 };
 
 function fillMachineOwners() {
+  ownerOnly_();
   var NL = String.fromCharCode(10);
   var sh = sheet_(SHEET_MACHINES);
   var vals = sh.getDataRange().getValues();
@@ -5339,6 +7803,7 @@ function fillMachineOwners() {
 }
 
 function techAudit() {
+  ownerOnly_();
   var map = techAlias_(), count = {}, rows = rowsToObjects_();
   rows.forEach(function (t) {
     nameList_(t.technician).forEach(function (n) { count[n] = (count[n] || 0) + 1; });
@@ -5372,6 +7837,7 @@ function techAudit() {
 
    ทุกข้อที่ขึ้นต้องบอกได้ว่า "ไปแก้ที่ไหน" ไม่ใช่แค่บอกว่าผิด */
 function dataIssues() {
+  ownerOnly_();
   var NL = String.fromCharCode(10), out = [], total = 0;
 
   /** หัวข้อหนึ่งกอง — ไม่มีปัญหาก็ยังพิมพ์ เพื่อให้รู้ว่าตรวจแล้วจริง */
@@ -5426,7 +7892,7 @@ function dataIssues() {
       else if (seen[mail]) bad.push(name + ' — อีเมลซ้ำกับคนก่อน: ' + mail);
       seen[mail] = 1;
       var role = String(u['บทบาท'] || '').trim().toUpperCase();
-      if (!RANK[role]) bad.push(name + ' — บทบาท "' + role + '" ไม่มีในระบบ (ได้สิทธิ์ต่ำกว่าช่าง)');
+      if (!knownRole_(role)) bad.push(name + ' — บทบาท "' + role + '" ไม่มีในระบบ (ได้สิทธิ์ต่ำกว่าช่าง)');
       var st = String(u['สถานีประจำ'] || '').trim();
       if (st && !ok[st]) bad.push(name + ' — สถานี "' + st + '" ไม่มีเครื่องสักเครื่องในทะเบียน');
     });
@@ -5568,6 +8034,1471 @@ function notifyAssigned_(ticketId, assignee) {
     (url ? '<p><a href="' + url + '">เปิดระบบแจ้งซ่อม</a></p>' : ''));
 }
 
+/* ─────────── แจ้งเตือน LINE (Messaging API) ───────────
+   ส่งเฉพาะใบ "วิกฤต/ด่วน" เข้ากลุ่มช่าง — โควตาข้อความฟรีมีจำกัด และใบปกติมีอีเมลอยู่แล้ว
+   โทเคนและปลายทางอยู่ใน Script properties (LINE_TOKEN, LINE_TO) ไม่เก็บในชีตหรือโค้ด */
+var LINE_PUSH_URL = 'https://api.line.me/v2/bot/message/push';
+var LINE_PRIORITY = { 'วิกฤต': '🚨', 'ด่วน': '⚠️' };
+
+function lineOn_() { return String(cfg_('เปิดแจ้งเตือน LINE', 'ไม่')).trim() === 'ใช่'; }
+
+/** ส่งหนึ่งข้อความ คืนข้อความสรุปผล (ไม่โยนข้อผิดพลาด — โควตาเต็ม/เน็ตหลุดต้องไม่ทำให้บันทึกใบพัง) */
+function linePush_(text) {
+  var p = PropertiesService.getScriptProperties();
+  var token = String(p.getProperty('LINE_TOKEN') || '').replace(/\s+/g, ''), to = String(p.getProperty('LINE_TO') || '').trim();   // วางจากหน้าเว็บมักติดช่องว่าง/ขึ้นบรรทัดใหม่มาด้วย
+  if (!token || !to) return 'ยังไม่ได้ตั้ง LINE_TOKEN / LINE_TO ใน Script properties';
+  try {
+    var r = UrlFetchApp.fetch(LINE_PUSH_URL, {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + token },
+      payload: JSON.stringify({ to: to, messages: [{ type: 'text', text: String(text).slice(0, 4500) }] })
+    });
+    var code = r.getResponseCode();
+    if (code === 200) return 'ส่ง LINE สำเร็จ';
+    Logger.log('LINE ไม่สำเร็จ ' + code + ' ' + r.getContentText());
+    return 'LINE ตอบ ' + code + (code === 429 ? ' (โควตาข้อความเดือนนี้เต็ม?)' : '') + ' — ดูรายละเอียดใน Execution log';
+  } catch (err) {
+    Logger.log('LINE error: ' + err.message);
+    return 'ส่ง LINE ไม่สำเร็จ: ' + err.message;
+  }
+}
+
+function notifyNewTicketLine_(t) {
+  var icon = LINE_PRIORITY[t.priority];
+  if (!icon || !lineOn_()) return;
+  var url = ticketLink_();
+  var desc = String(t.description || '').replace(/\s+/g, ' ').trim();
+  /* บรรทัดแรกคือสิ่งเดียวที่โชว์ในแจ้งเตือนบนหน้าจอ — ต้องบอกว่าด่วนแค่ไหน ใบไหน เครื่องอะไร */
+  var down = t.machine_down === MACHINE_DOWN_YES ? '🛑 เครื่องหยุดเดิน'
+           : t.machine_down === MACHINE_DOWN_NO ? '▶️ เครื่องเดินต่อได้' : '';
+  linePush_(icon + ' งานซ่อม' + t.priority + ' ' + t.ticket_id + (t.machine_name ? ' · ' + t.machine_name : '') + '\n' +
+    (down ? down + '\n' : '') +
+    '🔧 อาการ: ' + (desc.length > 150 ? desc.slice(0, 150) + '…' : desc) + '\n' +
+    '👤 ผู้แจ้ง: ' + (t.reporter || '-') + (t.department ? ' (' + t.department + ')' : '') + '\n' +
+    '⏰ ปิดภายใน: ' + thDate_(t.due_at) +
+    (url ? '\n🔗 ' + url : ''));
+}
+
+/** ทดสอบ LINE — เจ้าของรันจาก editor ครั้งเดียวหลังตั้ง Script properties (ยังเป็นการกดอนุญาตสิทธิ์เรียกบริการภายนอกด้วย) */
+function testLine() {
+  ownerOnly_();
+  var msg = linePush_('✅ ทดสอบแจ้งเตือนจาก ' + cfg_('ชื่อระบบ', 'EngineerHub'));
+  Logger.log(msg);
+  return msg;
+}
+
+/* ═══ หน้าตั้งค่าระบบ (แอดมินเท่านั้น) ═══
+   แก้ชีต "ตั้งค่า" จากหน้าเว็บ — server ตรวจชนิด/ช่วงค่าเอง (หน้าเว็บเชื่อไม่ได้) บันทึก Audit ทุกการแก้
+   ไม่รับรหัสลับ: LINE_TOKEN/LINE_TO และคีย์ต่าง ๆ อยู่ Script Properties เท่านั้น
+   ชื่อค่าที่เข้าข่ายรหัสลับถูกล็อกไม่ให้แก้ผ่านเว็บ แม้มีคนเผลอเอาไปใส่ในชีต */
+var CFG_LOCKED_RE = /(^|[^a-z])(token|secret|password|pin|salt|hash)([^a-z]|$)|sheet_id|folder_id|api_?key/i;
+
+function cfgShow_(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'boolean') return v ? 'ใช่' : 'ไม่';
+  if (Object.prototype.toString.call(v) === '[object Date]') {     // Sheets แปลง "07:30" เป็นเวลาเอง — ส่ง Date ออกหน้าเว็บไม่ได้ (ทั้งก้อนจะเป็น null)
+    try { return Utilities.formatDate(v, 'Asia/Bangkok', 'HH:mm'); } catch (e) { return ''; }
+  }
+  return typeof v === 'number' ? v : String(v);
+}
+
+/** ค่าที่เลือกได้จากรายการเท่านั้น (หน้าตั้งค่าระบบวาดเป็น Dropdown) — [ค่าที่เก็บ, ชื่อที่โชว์] · ค่าที่เก็บตรงกับรหัสเทศกาลใน festival.html (เทสต์ตรวจ) */
+var CFG_ENUMS = {
+  'ธีมเทศกาลทดสอบ': [['', 'ตามวันจริง (ไม่บังคับ)'], ['cny', 'ตรุษจีน'], ['makha', 'วันมาฆบูชา'], ['visakha', 'วันวิสาขบูชา'], ['asahna', 'วันอาสาฬหบูชา / เข้าพรรษา'],
+    ['loy', 'ลอยกระทง'], ['songkran', 'สงกรานต์'], ['newyear', 'ปีใหม่'], ['labour', 'วันแรงงาน'], ['mother', 'วันแม่'], ['piya', 'วันปิยมหาราช'],
+    ['halloween', 'ฮาโลวีน'], ['father', 'วันพ่อ'], ['christmas', 'คริสต์มาส'], ['valentine', 'วาเลนไทน์']]
+};
+
+function cfgKind_(key, defVal, cur) {
+  if (CFG_ENUMS[key]) return 'enum';
+  var v = defVal !== undefined ? defVal : cur;
+  if (typeof v === 'number') return 'num';
+  if (v === 'ใช่' || v === 'ไม่') return 'yn';
+  if (/^เวลาเริ่ม/.test(key)) return 'time';
+  return 'text';
+}
+
+/** ช่วงค่าที่รับได้ของค่าตัวเลข — ค่าที่ระบบรู้จักห้ามเป็น 0 (SLA 0 ชม. = ทุกใบเลยกำหนดทันที) */
+function cfgRange_(key, known) {
+  if (/^SLA /.test(key)) return [1, 8760];
+  if (key === 'วันค้างล็อกอิน') return [0, 90];
+  if (/^น้ำหนัก /.test(key)) return [0, 100];
+  return [known ? 1 : 0, 100000];
+}
+
+function cfgCheck_(it, raw) {
+  var key = it.key;
+  function bad(why) { throw new Error('"' + key + '": ' + why); }
+  if (it.kind === 'num') {
+    var s = String(raw == null ? '' : raw).trim().replace(/,/g, '');
+    if (!/^\d+(\.\d+)?$/.test(s)) bad('ต้องเป็นตัวเลข');
+    var n = Number(s);
+    if (n < it.min || n > it.max) bad('ต้องอยู่ระหว่าง ' + it.min + ' ถึง ' + it.max);
+    return n;
+  }
+  if (it.kind === 'yn') {
+    if (raw !== 'ใช่' && raw !== 'ไม่') bad('ต้องเป็น "ใช่" หรือ "ไม่"');
+    return raw;
+  }
+  if (it.kind === 'enum') {
+    var ev = String(raw == null ? '' : raw);
+    if (!(it.opts || CFG_ENUMS[key] || []).some(function (o) { return o[0] === ev; })) bad('ต้องเลือกจากรายการ');
+    return ev;
+  }
+  var t = String(raw == null ? '' : raw).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim();
+  if (t.length > 500) bad('ยาวเกิน 500 ตัวอักษร');
+  if (it.kind === 'time') {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) bad('ต้องเป็นเวลา HH:mm เช่น 07:30');
+    return t;
+  }
+  if (key.indexOf('อีเมล') === 0 && t) {
+    var list = t.split(',').map(function (x) { return x.trim(); }).filter(String);
+    list.forEach(function (x) { if (!/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(x)) bad('อีเมล "' + x + '" ไม่ถูกต้อง'); });
+    t = list.join(',');
+  }
+  if (key.indexOf('ลิงก์') === 0 && t && !/^https:\/\/\S+$/.test(t)) bad('ต้องเป็นลิงก์ที่ขึ้นต้นด้วย https:// หรือเว้นว่าง');
+  return deFormula_(t);
+}
+
+/** ทุกค่าที่หน้าตั้งค่าแสดง: แถวในชีต (แถวซ้ำ = แถวหลังชนะ เหมือน cfg_) + ค่าที่ระบบรู้จักแต่ชีตเดิมยังไม่มีแถว */
+function adminItems_() {
+  var defs = {}, order = [];
+  configDefaults_().forEach(function (r) { defs[r[0]] = r; order.push(r[0]); });
+  var byKey = {}, keys = [];
+  var sh = sheet_(SHEET_CONFIG);
+  if (sh.getLastRow() >= 2) {
+    sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function (r, i) {
+      var k = String(r[0] == null ? '' : r[0]).trim();
+      if (!k) return;
+      if (!byKey[k]) keys.push(k);
+      byKey[k] = { row: i + 2, value: r[1], desc: String(r[2] == null ? '' : r[2]) };
+    });
+  }
+  function make(k, rec) {
+    var d = defs[k], locked = CFG_LOCKED_RE.test(k);
+    var cur = rec ? cfgShow_(rec.value) : (d ? d[1] : '');
+    var kind = cfgKind_(k, d ? d[1] : undefined, cur), rg = cfgRange_(k, !!d);
+    return { key: k, value: locked ? '' : cur, desc: d ? d[2] : (rec ? rec.desc : ''), kind: kind, opts: kind === 'enum' ? CFG_ENUMS[k] : undefined,
+             min: rg[0], max: rg[1], missing: !rec, locked: locked, row: rec ? rec.row : 0, def: d ? d[1] : '' };
+  }
+  var items = keys.map(function (k) { return make(k, byKey[k]); });
+  order.forEach(function (k) { if (!byKey[k]) items.push(make(k, null)); });
+  return items;
+}
+
+function adminSettings_() {
+  var p = PropertiesService.getScriptProperties();
+  return {
+    items: adminItems_().map(function (it) { var o = {}; for (var f in it) if (f !== 'row') o[f] = it[f]; return o; }),
+    line: { token: !!p.getProperty('LINE_TOKEN'), to: !!p.getProperty('LINE_TO'), on: lineOn_() }   // บอกแค่ "ตั้งแล้วหรือยัง" ไม่ส่งค่าออกหน้าเว็บ
+  };
+}
+
+function apiAdminGetSettings(token) {
+  requireAuth_(token, 'ADMIN');
+  return adminSettings_();
+}
+
+/** changes = [{key, value}] — ตรวจครบทุกรายการก่อน ผิดข้อเดียวไม่เขียนอะไรเลย */
+function apiAdminSaveSettings(token, changes) {
+  var user = requireAuth_(token, 'ADMIN');
+  if (!Array.isArray(changes) || !changes.length) throw new Error('ไม่มีรายการที่แก้');
+  if (changes.length > 60) throw new Error('แก้ได้ครั้งละไม่เกิน 60 ค่า');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var items = adminItems_(), byKey = {};
+    items.forEach(function (it) { byKey[it.key] = it; });
+    var todo = [], seen = {};
+    changes.forEach(function (ch) {
+      var key = String(ch && ch.key == null ? '' : ch.key).trim(), it = byKey[key];
+      if (!it) throw new Error('ไม่รู้จักค่า "' + key + '"');
+      if (it.locked) throw new Error('"' + key + '" เป็นรหัสลับ — ตั้งที่ Project Settings › Script Properties เท่านั้น');
+      if (seen[key]) throw new Error('"' + key + '" ซ้ำในรายการที่ส่งมา');
+      seen[key] = 1;
+      var v = cfgCheck_(it, ch.value);
+      if (String(v) !== String(it.value)) todo.push({ it: it, value: v });
+    });
+    if (todo.length) {
+      var sh = sheet_(SHEET_CONFIG), diffs = [];
+      todo.forEach(function (x) {
+        var it = x.it, row = it.row || sh.getLastRow() + 1;
+        if (it.kind === 'text' || it.kind === 'time' || it.kind === 'enum') sh.getRange(row, 2).setNumberFormat('@');   // เบอร์โทร 08… ห้ามถูกแปลงเป็นตัวเลข
+        if (it.row) sh.getRange(row, 2).setValue(x.value);
+        else sh.getRange(row, 1, 1, 3).setValues([[it.key, x.value, it.desc]]);
+        diffs.push({ field: it.key, oldValue: it.value, newValue: x.value });
+      });
+      cfgCache_ = null;
+      clearCache();                                   // หน้าเว็บอื่นเห็นค่าใหม่ทันที ไม่ต้องรอแคชหมดอายุ
+      writeAudit_('แก้ตั้งค่าระบบ', '', diffs, user.name);
+    }
+    var out = adminSettings_();
+    out.saved = todo.length;
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** ส่งข้อความทดสอบเข้ากลุ่ม LINE — กดรัว ๆ กินโควตาข้อความ จึงเว้น 30 วินาที */
+function apiAdminLineTest(token) {
+  var user = requireAuth_(token, 'ADMIN');
+  var cache = CacheService.getScriptCache();
+  if (cache.get('line_test_gate')) throw new Error('เพิ่งทดสอบไป — รอ 30 วินาทีก่อนกดใหม่ (กันเปลืองโควตาข้อความ)');
+  cache.put('line_test_gate', '1', 30);
+  var msg = linePush_('✅ ทดสอบแจ้งเตือนจาก ' + cfg_('ชื่อระบบ', 'EngineerHub') + ' · กดจากหน้าตั้งค่าโดย ' + user.name);
+  return { ok: msg === 'ส่ง LINE สำเร็จ', msg: msg };
+}
+
+/* ═══ ผู้ใช้และสิทธิ์ (แอดมินเท่านั้น) ═══
+   แก้ชีต Users จากหน้าเว็บ: เพิ่มผู้ใช้ · เปลี่ยนชื่อ/บทบาท/สถานี/สิทธิ์เสริม · เปิด-ปิดบัญชี (ไม่มีลบ — ปิดแทน เพราะชื่อผูกกับใบงานเก่า)
+   จงใจไม่ทำ: ตั้ง/รีเซ็ต PIN ผ่านเว็บ (ADMIN จะเข้าบัญชีใครก็ได้) — PIN ใหม่ตั้งเองตอนล็อกอินครั้งแรก รีเซ็ตด้วย resetPin จาก editor
+   คอลัมน์ PIN/SALT/FAILED/LOCKED ไม่ถูกอ่านค่าออกและไม่ถูกเขียนเลย (ส่งออกแค่ "ตั้ง PIN แล้วหรือยัง") */
+var USER_ROLES = ['TECH', 'MT', 'LEAD', 'ENG', 'ADMIN', 'GM', 'DGM', 'DM', 'TV'];
+var USER_PERMS = ['RD', 'RDVIEW', 'DCC'];   // เลือกได้ค่าเดียวต่อคน — DCC กับ RD/RDVIEW จึงไม่ปนกันที่หน้านี้
+
+/** อ่านชีตด้วยชื่อหัวคอลัมน์ ไม่ผูกตำแหน่ง — ขาดคอลัมน์ที่ต้องใช้ = บอกให้รัน upgradeSheet แทนที่จะเขียนผิดช่อง */
+function tableOf_(sheetName, required) {
+  var sh = sheet_(sheetName);
+  var vals = sh.getDataRange().getValues();
+  var head = vals[0] || [], h = {};
+  head.forEach(function (n, i) { n = String(n).trim(); if (n && h[n] === undefined) h[n] = i; });
+  required.forEach(function (n) {
+    if (h[n] === undefined) throw new Error('ชีต ' + sheetName + ' ไม่มีคอลัมน์ "' + n + '" — รัน upgradeSheet() ก่อน');
+  });
+  return { sh: sh, vals: vals, h: h, width: head.length };
+}
+
+function usersTable_() {
+  return tableOf_(SHEET_USERS, ['อีเมล', 'ชื่อ-นามสกุล', 'บทบาท', 'ใช้งาน', 'PIN', 'ชื่อเดิมที่เคยใช้', 'สถานีประจำ', 'สิทธิ์เสริม']);
+}
+
+function userRows_(T) {
+  var now = Date.now(), out = [], count = {};
+  for (var i = 1; i < T.vals.length; i++) {
+    var r = T.vals[i], mail = String(r[T.h['อีเมล']] || '').trim().toLowerCase();
+    if (!mail) continue;
+    count[mail] = (count[mail] || 0) + 1;
+    var lk = T.h['LOCKED'] !== undefined ? r[T.h['LOCKED']] : '';
+    out.push({
+      row: i + 1, email: mail, name: String(r[T.h['ชื่อ-นามสกุล']] || '').trim(),
+      role: roleOf_(r[T.h['บทบาท']]), active: isActive_(r[T.h['ใช้งาน']]), rawActive: r[T.h['ใช้งาน']],
+      station: String(r[T.h['สถานีประจำ']] || '').trim(), perms: String(r[T.h['สิทธิ์เสริม']] || '').trim(),
+      aliases: String(r[T.h['ชื่อเดิมที่เคยใช้']] || '').trim(),
+      hasPin: !!String(r[T.h['PIN']] || ''),
+      locked: Object.prototype.toString.call(lk) === '[object Date]' && lk.getTime() > now
+    });
+  }
+  out.forEach(function (u) { u.dup = count[u.email] > 1; });
+  return out;
+}
+
+function usersPayload_(T, myEmail) {
+  return {
+    users: userRows_(T).map(function (u) {
+      return { email: u.email, name: u.name, role: u.role, active: u.active, station: u.station, perms: u.perms,
+               aliases: u.aliases, hasPin: u.hasPin, locked: u.locked, dup: u.dup };
+    }),
+    stations: stations_(), roles: USER_ROLES, perms: USER_PERMS,
+    me: String(myEmail || '').trim().toLowerCase()
+  };
+}
+
+function apiAdminGetUsers(token) {
+  var admin = requireAuth_(token, 'ADMIN');
+  return usersPayload_(usersTable_(), admin.email);
+}
+
+/** p = {mode:'add'|'edit', email, name, role, active, station, perms} — ทีละคน ผิดข้อเดียวไม่เขียนอะไรเลย */
+function apiAdminSaveUser(token, p) {
+  var admin = requireAuth_(token, 'ADMIN');
+  p = p || {};
+  var mode = p.mode;
+  if (mode !== 'add' && mode !== 'edit') throw new Error('คำสั่งไม่ถูกต้อง');
+  var mail = String(p.email == null ? '' : p.email).trim().toLowerCase();
+  if (mail.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) throw new Error('อีเมลไม่ถูกต้อง');
+  var name = String(p.name == null ? '' : p.name).replace(/[\u0000-\u001F]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!name) throw new Error('ต้องใส่ชื่อ-นามสกุล');
+  if (name.length > 80) throw new Error('ชื่อยาวเกิน 80 ตัวอักษร');
+  var role = String(p.role == null ? '' : p.role).trim().toUpperCase();
+  if (USER_ROLES.indexOf(role) < 0) throw new Error('บทบาทไม่ถูกต้อง');
+  if (typeof p.active !== 'boolean') throw new Error('สถานะใช้งานไม่ถูกต้อง');
+  var perm = String(p.perms == null ? '' : p.perms).trim().toUpperCase();
+  if (perm && USER_PERMS.indexOf(perm) < 0) throw new Error('สิทธิ์เสริมไม่ถูกต้อง');
+  var station = String(p.station == null ? '' : p.station).replace(/[\u0000-\u001F]/g, ' ').trim();
+  var multi = role === 'DM';   // ผู้จัดการแผนก: แผนก = หลายสถานี คั่นด้วยจุลภาค
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var T = usersTable_(), users = userRows_(T);
+    var cur = users.filter(function (u) { return u.email === mail; })[0];
+    if (mode === 'add' && cur) throw new Error('มีอีเมลนี้อยู่แล้ว');
+    if (mode === 'edit' && !cur) throw new Error('ไม่พบผู้ใช้นี้');
+    if (cur && cur.dup) throw new Error('อีเมลนี้ซ้ำในชีต Users — แก้ในชีตให้เหลือแถวเดียวก่อน');
+    users.forEach(function (u) {
+      if (u.email !== mail && u.name.toLowerCase() === name.toLowerCase()) {
+        throw new Error('มีผู้ใช้ชื่อ "' + name + '" อยู่แล้ว — ชื่อใช้ระบุผู้รับผิดชอบงาน ต้องไม่ซ้ำ');
+      }
+    });
+    if (multi) {
+      station = station.split(/[,;，、]+/).map(function (x) { return x.trim(); }).filter(String).join(', ');
+      station.split(', ').filter(String).forEach(function (st) {
+        if (stations_().indexOf(st) < 0 && !(cur && cur.station.split(/[,;，、]+/).map(function (x) { return x.trim(); }).indexOf(st) > -1)) {
+          throw new Error('สถานี "' + st + '" ไม่มีในทะเบียนเครื่องจักร');
+        }
+      });
+    } else if (station && stations_().indexOf(station) < 0 && !(cur && cur.station === station && !/[,;，、]/.test(station))) {   // สถานีที่ถูกถอดจากทะเบียนแล้วคงไว้ได้ แต่ค่าหลายสถานีของ DM ต้องล้างเมื่อเปลี่ยนเป็นบทบาทอื่น
+      throw new Error('สถานี "' + station + '" ไม่มีในทะเบียนเครื่องจักร');
+    }
+    /* กันล็อกตัวเองออก: ห้ามลดบทบาท/ปิดบัญชีของตัวเอง และต้องเหลือผู้ดูแลที่ใช้งานอยู่อย่างน้อย 1 คน */
+    if (mail === String(admin.email || '').trim().toLowerCase() && ((RANK[role] || 0) < RANK.ADMIN || !p.active)) {
+      throw new Error('แก้บทบาทหรือปิดบัญชีของตัวเองไม่ได้ — ให้ผู้ดูแลระบบคนอื่นทำ');
+    }
+    var admins = users.filter(function (u) { return u.email !== mail && (RANK[u.role] || 0) >= RANK.ADMIN && u.active; }).length +
+                 ((RANK[role] || 0) >= RANK.ADMIN && p.active ? 1 : 0);
+    if (admins < 1) throw new Error('ต้องมีผู้ดูแลระบบที่ใช้งานอยู่อย่างน้อย 1 คน');
+
+    /* สิทธิ์เสริมที่หน้านี้ไม่รู้จักคงไว้ตามเดิม แก้เฉพาะ RD/RDVIEW/DCC */
+    var keep = (cur ? cur.perms : '').split(/[\s,;]+/).filter(function (t) { return t && USER_PERMS.indexOf(t.toUpperCase()) < 0; });
+    var perms = keep.concat(perm ? [perm] : []).join(',');
+    var name2 = deFormula_(name), station2 = deFormula_(station);
+
+    var diffs = [], who = admin.name;
+    if (mode === 'add') {
+      var row = [];
+      for (var k = 0; k < T.width; k++) row.push('');
+      function put(col, v) { if (T.h[col] !== undefined) row[T.h[col]] = v; }
+      put('อีเมล', mail); put('ชื่อ-นามสกุล', name2); put('บทบาท', role); put('ใช้งาน', p.active ? 'ใช่' : 'ไม่');
+      put('FAILED', 0); put('สถานีประจำ', station2); put('สิทธิ์เสริม', perms);    // PIN/SALT เว้นว่าง = ตั้งเองตอนล็อกอินครั้งแรก
+      T.sh.getRange(T.sh.getLastRow() + 1, 1, 1, T.width).setValues([row]);
+      diffs = [{ field: mail + ' · ชื่อ', oldValue: '', newValue: name2 }, { field: mail + ' · บทบาท', oldValue: '', newValue: role },
+               { field: mail + ' · ใช้งาน', oldValue: '', newValue: p.active ? 'ใช่' : 'ไม่' }];
+      if (station2) diffs.push({ field: mail + ' · สถานี', oldValue: '', newValue: station2 });
+      if (perms) diffs.push({ field: mail + ' · สิทธิ์เสริม', oldValue: '', newValue: perms });
+    } else {
+      function set(col, label, oldV, newV, cellV) {
+        if (String(oldV) === String(newV)) return;
+        T.sh.getRange(cur.row, T.h[col] + 1).setValue(cellV === undefined ? newV : cellV);
+        diffs.push({ field: mail + ' · ' + label, oldValue: oldV, newValue: newV });
+      }
+      set('ชื่อ-นามสกุล', 'ชื่อ', cur.name, name2);
+      if (cur.name && cur.name !== name2) {       // ชื่อเก่ายังอยู่ในใบงานเดิม — เก็บเป็นชื่อเดิมที่เคยใช้ ไม่งั้นงานเก่าหลุดจากคนนี้
+        var al = cur.aliases.split(',').map(function (x) { return x.trim(); }).filter(String);
+        if (al.indexOf(cur.name) < 0) al.push(cur.name);
+        set('ชื่อเดิมที่เคยใช้', 'ชื่อเดิมที่เคยใช้', cur.aliases, al.join(', '), deFormula_(al.join(', ')));
+      }
+      set('บทบาท', 'บทบาท', cur.role, role);
+      if (cur.active !== p.active) {
+        set('ใช้งาน', 'ใช้งาน', cur.active ? 'ใช่' : 'ไม่', p.active ? 'ใช่' : 'ไม่',
+            typeof cur.rawActive === 'boolean' ? p.active : (p.active ? 'ใช่' : 'ไม่'));   // ช่องเป็นกล่องติ๊กอยู่ก็คงเป็นกล่องติ๊ก
+      }
+      set('สถานีประจำ', 'สถานี', cur.station, station2);
+      set('สิทธิ์เสริม', 'สิทธิ์เสริม', cur.perms, perms);
+    }
+    if (diffs.length) {
+      clearCache();                                // สิทธิ์/รายชื่อทีมมีผลทันที (requireAuth_ อ่านสดอยู่แล้ว)
+      writeAudit_(mode === 'add' ? 'เพิ่มผู้ใช้' : 'แก้ผู้ใช้', '', diffs, who);
+    }
+    var out = usersPayload_(usersTable_(), admin.email);
+    out.saved = diffs.length;
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ═══ ทะเบียนเครื่องจักร (แอดมินเท่านั้น) ═══
+   เพิ่ม/แก้เครื่องจักรจากหน้าเว็บ — "ลบ" = ปิดใช้งาน (ช่อง ใช้งาน) ไม่ลบแถวจริง เพราะใบงาน/แผน PM/ประวัติเครื่องเก่าอ้างชื่อเครื่องนี้อยู่
+   เครื่องที่ปิดแล้วหายจากรายการให้เลือกตอนแจ้งซ่อมใหม่ ใบเก่ายังเห็นชื่อตามเดิม และเปิดกลับได้ทุกเมื่อ
+   เปลี่ยนชื่อ → ชื่อเก่าเข้า "ชื่อเดิมที่เคยใช้" อัตโนมัติ (สถิติรายเครื่องไม่แตก) · รหัสเครื่องแก้ไม่ได้หลังตั้งแล้ว */
+var MACHINE_GROUPS_BASE = ['เครื่องจักรหลัก', 'เครื่องจักรรอง'];
+var MACHINE_COLS = ['ชื่อเครื่องจักร', 'ประเภท', 'อาคาร', 'ยี่ห้อ/รุ่น', 'ผู้ให้บริการ', 'ผู้ดูแล', 'ชื่อเดิมที่เคยใช้', 'ใช้งาน'].concat(MACHINE_LINK_COLS);
+
+/** ชีตทะเบียนเดิมยังไม่มีสองคอลัมน์ลิงก์ — เติมหัวคอลัมน์ให้เองตอนเปิดหน้านี้ครั้งแรก (ไม่ต้องรอใครรัน upgradeSheet) */
+function machineLinkColsEnsure_() {
+  var sh = sheet_(SHEET_MACHINES), last = sh.getLastColumn();
+  var head = last ? sh.getRange(1, 1, 1, last).getValues()[0].map(function (x) { return String(x).trim(); }) : [];
+  var add = MACHINE_LINK_COLS.concat([MACHINE_SCOPE_COL, MACHINE_RESP_COL]).filter(function (c) { return head.indexOf(c) < 0; });
+  add.forEach(function (c, i) { sh.getRange(1, last + 1 + i).setValue(c); });
+  if (add.length) SpreadsheetApp.flush();
+}
+
+function machinesTable_() { machineLinkColsEnsure_(); return tableOf_(SHEET_MACHINES, ['รหัสเครื่อง'].concat(MACHINE_COLS)); }
+
+function machineRows_(T) {
+  var out = [], count = {};
+  for (var i = 1; i < T.vals.length; i++) {
+    var r = T.vals[i], name = String(r[T.h['ชื่อเครื่องจักร']] || '').trim();
+    if (!name) continue;
+    count[name.toLowerCase()] = (count[name.toLowerCase()] || 0) + 1;
+    out.push({
+      row: i + 1, code: String(r[T.h['รหัสเครื่อง']] || '').trim(), name: name,
+      group: String(r[T.h['ประเภท']] || '').trim(), location: String(r[T.h['อาคาร']] || '').trim(),
+      detail: String(r[T.h['ยี่ห้อ/รุ่น']] || '').trim(), provider: String(r[T.h['ผู้ให้บริการ']] || '').trim(),
+      owner: String(r[T.h['ผู้ดูแล']] || '').trim(), aliases: String(r[T.h['ชื่อเดิมที่เคยใช้']] || '').trim(),
+      active: isActive_(r[T.h['ใช้งาน']]), rawActive: r[T.h['ใช้งาน']],
+      checkUrl: String(r[T.h[MACHINE_LINK_COLS[0]]] || '').trim(), paramUrl: String(r[T.h[MACHINE_LINK_COLS[1]]] || '').trim(),
+      scope: machineScopeOf_(r[T.h[MACHINE_SCOPE_COL]]),
+      responsible: String(r[T.h[MACHINE_RESP_COL]] || '').trim()
+    });
+  }
+  out.forEach(function (m) { m.dup = count[m.name.toLowerCase()] > 1; });
+  return out;
+}
+
+function machinesPayload_(T) {
+  var rows = machineRows_(T), groups = MACHINE_GROUPS_BASE.slice(), owners = {}, people = {};
+  rows.forEach(function (m) {
+    if (m.group && groups.indexOf(m.group) < 0) groups.push(m.group);
+    if (m.owner) owners[m.owner] = 1;
+    String(m.responsible || '').split(',').forEach(function (x) { x = x.trim(); if (x) people[x] = 1; });   // หลายคนต่อเครื่อง — รายชื่อแนะนำแยกทีละคน
+  });
+  try { team_().forEach(function (t) { if (t.name) people[t.name] = 1; }); } catch (e) { /* ยังไม่มีชีตผู้ใช้ — ใช้เฉพาะชื่อที่เคยกรอก */ }
+  return {
+    machines: rows.map(function (m) { var o = {}; for (var f in m) if (f !== 'row' && f !== 'rawActive') o[f] = m[f]; return o; }),
+    groups: groups, owners: Object.keys(owners).sort(), people: Object.keys(people).sort()
+  };
+}
+
+function apiAdminGetMachines(token) {
+  requireAuth_(token, 'ADMIN');
+  return machinesPayload_(machinesTable_());
+}
+
+/** ตรวจรูปแบบอย่างเดียว ไม่แตะชีต — ใช้ร่วมกันทั้งเพิ่ม/แก้/นำเข้า (ข้อความ error เหมือนกันทุกทาง) */
+function machineClean_(p) {
+  function txt(v, label, max) {
+    var s = String(v == null ? '' : v).replace(/[\u0000-\u001F]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (s.length > max) throw new Error(label + 'ยาวเกิน ' + max + ' ตัวอักษร');
+    return s;
+  }
+  /* ลิงก์ฟอร์มรายเครื่อง: เว้นว่างได้ · ต้องเป็น https เท่านั้น (ลิงก์ Google Form หรือหน้าเว็บของระบบบันทึกพารามิเตอร์) */
+  function link(v, label) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return '';
+    if (s.length > 500) throw new Error(label + 'ยาวเกิน 500 ตัวอักษร');
+    if (!/^https:\/\/[^\s]+$/.test(s)) throw new Error(label + ' ต้องขึ้นต้นด้วย https:// (หรือเว้นว่าง)');
+    return s;
+  }
+  var o = { name: txt(p.name, 'ชื่อเครื่อง', 80), code: txt(p.code, 'รหัสเครื่อง', 30), group: txt(p.group, 'ประเภท', 40),
+            location: txt(p.location, 'อาคาร', 40), detail: txt(p.detail, 'ยี่ห้อ/รุ่น', 80), provider: txt(p.provider, 'ผู้ให้บริการ', 80),
+            owner: txt(p.owner, 'ผู้ดูแล', 40), responsible: '', aliases: [],
+            checkUrl: link(p.checkUrl, 'ลิงก์ฟอร์มเช็คชีต'), paramUrl: link(p.paramUrl, 'ลิงก์ฟอร์มพารามิเตอร์'), scope: '' };
+  /* ผู้รับผิดชอบเครื่อง: หลายคนได้ (ไลน์ผลิตหนึ่งมีช่างหลายคน) — คั่นด้วย , ; หรือขึ้นบรรทัดใหม่ · เก็บในช่องเดียวเป็น "ชื่อ1, ชื่อ2"
+     ชื่อซ้ำ (ไม่สนตัวพิมพ์) ถูกยุบ · คนละไม่เกิน 40 ตัวอักษร · ไม่เกิน 12 คนต่อเครื่อง */
+  var seenR = {}, resp = [];
+  String(p.responsible == null ? '' : p.responsible).split(/[,;\n]/).forEach(function (x) {
+    x = txt(x, 'ชื่อผู้รับผิดชอบ', 40);
+    if (x && !seenR[x.toLowerCase()]) { seenR[x.toLowerCase()] = 1; resp.push(x); }
+  });
+  if (resp.length > 12) throw new Error('ผู้รับผิดชอบเครื่องใส่ได้ไม่เกิน 12 คน');
+  o.responsible = resp.join(', ');
+  var sc = String(p.scope == null ? '' : p.scope).trim();
+  if (sc) {
+    o.scope = machineScopeOf_(sc);
+    if (!o.scope) throw new Error('ขอบเขตงานต้องเป็น Utility หรือ Facility (หรือเว้นว่าง)');
+  }
+  if (!o.name) throw new Error('ต้องใส่ชื่อเครื่องจักร');
+  if (o.code && !/^[A-Za-z0-9][A-Za-z0-9._\/ -]*$/.test(o.code)) throw new Error('รหัสเครื่องใช้ได้เฉพาะ A-Z 0-9 และ . _ - /');
+  var seen = {};
+  String(p.aliases == null ? '' : p.aliases).split(',').forEach(function (x) {
+    x = txt(x, 'ชื่อเดิม', 60);
+    if (x && !seen[x.toLowerCase()]) { seen[x.toLowerCase()] = 1; o.aliases.push(x); }
+  });
+  if (o.aliases.length > 20) throw new Error('ชื่อเดิมที่เคยใช้ใส่ได้ไม่เกิน 20 ชื่อ');
+  return o;
+}
+
+function machineGroupCheck_(group, groups) {
+  if (!group) throw new Error('ต้องเลือกประเภท');
+  if (groups.indexOf(group) < 0) throw new Error('ประเภท "' + group + '" ไม่มีในทะเบียน — เลือกจากรายการ (เพิ่มประเภทใหม่ทำในชีต)');
+}
+
+/** ชื่อ/รหัส/ชื่อเดิม ของทุกเครื่อง (รวมที่ปิดอยู่) → ชื่อเครื่องเจ้าของ — canonical_ แปลงชื่อตามสามอย่างนี้ ชนกันแล้วใบงานไปผิดเครื่อง */
+function machineTaken_(rows, exceptRow) {
+  var taken = {};
+  rows.forEach(function (m) {
+    if (exceptRow && m.row === exceptRow) return;
+    [m.name, m.code].concat(m.aliases.split(',')).forEach(function (x) { x = String(x).trim().toLowerCase(); if (x) taken[x] = m.name; });
+  });
+  return taken;
+}
+
+function machineClash_(taken, o) {
+  function clash(x, what) {
+    var owner = taken[x.toLowerCase()];
+    if (owner !== undefined) throw new Error(what + ' "' + x + '" ใช้กับเครื่อง "' + owner + '" อยู่แล้ว');
+  }
+  clash(o.name, 'ชื่อ');
+  if (o.code) clash(o.code, 'รหัส');
+  o.aliases.forEach(function (a) { clash(a, 'ชื่อเดิม'); });
+  o.aliases = o.aliases.filter(function (a) { return a.toLowerCase() !== o.name.toLowerCase() && a.toLowerCase() !== o.code.toLowerCase(); });
+}
+
+function machineTake_(taken, o) {
+  [o.name, o.code].concat(o.aliases).forEach(function (x) { if (x) taken[x.toLowerCase()] = o.name; });
+}
+
+function machineRowValues_(T, o, active) {
+  var row = [];
+  for (var k = 0; k < T.width; k++) row.push('');
+  row[T.h['รหัสเครื่อง']] = deFormula_(o.code);
+  row[T.h['ชื่อเครื่องจักร']] = deFormula_(o.name);
+  row[T.h['ประเภท']] = o.group;
+  row[T.h['อาคาร']] = deFormula_(o.location);
+  row[T.h['ยี่ห้อ/รุ่น']] = deFormula_(o.detail);
+  row[T.h['ผู้ให้บริการ']] = deFormula_(o.provider);
+  row[T.h['ผู้ดูแล']] = deFormula_(o.owner);
+  row[T.h['ชื่อเดิมที่เคยใช้']] = deFormula_(o.aliases.join(', '));
+  row[T.h['ใช้งาน']] = active ? 'ใช่' : 'ไม่';
+  row[T.h[MACHINE_LINK_COLS[0]]] = o.checkUrl || '';
+  row[T.h[MACHINE_LINK_COLS[1]]] = o.paramUrl || '';
+  row[T.h[MACHINE_SCOPE_COL]] = o.scope || '';
+  row[T.h[MACHINE_RESP_COL]] = deFormula_(o.responsible || '');
+  return row;
+}
+
+/** p = {mode:'add'|'edit', orig (ชื่อเดิม ตอนแก้), code, name, group, location, detail, provider, owner, responsible, aliases, active} */
+function apiAdminSaveMachine(token, p) {
+  var admin = requireAuth_(token, 'ADMIN');
+  p = p || {};
+  if (p.mode !== 'add' && p.mode !== 'edit') throw new Error('คำสั่งไม่ถูกต้อง');
+  var o = machineClean_(p);
+  if (typeof p.active !== 'boolean') throw new Error('สถานะใช้งานไม่ถูกต้อง');
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var T = machinesTable_(), rows = machineRows_(T);
+    var cur = null;
+    if (p.mode === 'edit') {
+      var hit = rows.filter(function (m) { return m.name.toLowerCase() === String(p.orig == null ? '' : p.orig).trim().toLowerCase(); });
+      if (!hit.length) throw new Error('ไม่พบเครื่องจักรนี้');
+      if (hit.length > 1) throw new Error('ชื่อเครื่องนี้ซ้ำในชีตทะเบียน — แก้ในชีตให้เหลือแถวเดียวก่อน');
+      cur = hit[0];
+      if (cur.code && o.code.toLowerCase() !== cur.code.toLowerCase()) throw new Error('รหัสเครื่องแก้ไม่ได้หลังตั้งแล้ว (ใช้อ้างอิงกับเอกสารและสติกเกอร์)');
+    }
+    machineGroupCheck_(o.group, machinesPayload_(T).groups);
+    machineClash_(machineTaken_(rows, cur && cur.row), o);
+    if (cur && cur.name !== o.name && o.aliases.map(function (a) { return a.toLowerCase(); }).indexOf(cur.name.toLowerCase()) < 0) {
+      o.aliases.push(cur.name);                      // ชื่อเก่ายังอยู่ในใบงานเดิม — เก็บเป็นชื่อเดิมที่เคยใช้
+    }
+    var diffs = [];
+    if (p.mode === 'add') {
+      T.sh.getRange(T.sh.getLastRow() + 1, 1, 1, T.width).setValues([machineRowValues_(T, o, p.active)]);
+      diffs = [{ field: deFormula_(o.name) + ' · เพิ่มเครื่อง', oldValue: '', newValue: (o.code ? o.code + ' · ' : '') + o.group }];
+    } else {
+      var v = machineRowValues_(T, o, p.active);
+      var old = { 'ชื่อเครื่องจักร': cur.name, 'ประเภท': cur.group, 'อาคาร': cur.location, 'ยี่ห้อ/รุ่น': cur.detail,
+                  'ผู้ให้บริการ': cur.provider, 'ผู้ดูแล': cur.owner, 'ชื่อเดิมที่เคยใช้': cur.aliases,
+                  'ลิงก์ฟอร์มเช็คชีต': cur.checkUrl, 'ลิงก์ฟอร์มพารามิเตอร์': cur.paramUrl, 'ขอบเขตงาน': cur.scope, 'ผู้รับผิดชอบเครื่อง': cur.responsible };
+      Object.keys(old).forEach(function (col) {
+        var nv = v[T.h[col]];
+        if (String(old[col]) === String(nv)) return;
+        T.sh.getRange(cur.row, T.h[col] + 1).setValue(nv);
+        diffs.push({ field: cur.name + ' · ' + col, oldValue: old[col], newValue: nv });
+      });
+      if (!cur.code && o.code) {                      // เครื่องที่ยังไม่มีรหัส เติมได้ครั้งเดียว
+        T.sh.getRange(cur.row, T.h['รหัสเครื่อง'] + 1).setValue(deFormula_(o.code));
+        diffs.push({ field: cur.name + ' · รหัสเครื่อง', oldValue: '', newValue: o.code });
+      }
+      if (cur.active !== p.active) {
+        T.sh.getRange(cur.row, T.h['ใช้งาน'] + 1).setValue(typeof cur.rawActive === 'boolean' ? p.active : (p.active ? 'ใช่' : 'ไม่'));
+        diffs.push({ field: cur.name + ' · ใช้งาน', oldValue: cur.active ? 'ใช่' : 'ไม่', newValue: p.active ? 'ใช่' : 'ไม่' });
+      }
+    }
+    if (diffs.length) {
+      clearCache();                                 // รายการเครื่องในหน้าแจ้งซ่อม/ชื่อเดิม มีผลทันที
+      writeAudit_(p.mode === 'add' ? 'เพิ่มเครื่องจักร' : 'แก้เครื่องจักร', '', diffs, admin.name);
+    }
+    var out = machinesPayload_(machinesTable_());
+    out.saved = diffs.length;
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** จัดหมวด ขอบเขตงาน (Utility / Facility / ว่าง) ทีเดียวหลายเครื่อง — แอดมินเป็นคนกำหนดเองทั้งหมด ระบบไม่เดาให้
+    changes = [{name, scope}] · ผิดข้อเดียว (ชื่อไม่พบ/ชื่อซ้ำในชีต/ค่านอกรายการ) = ไม่เขียนเลย เหมือนปุ่มนำเข้า
+    เขียนเฉพาะเครื่องที่ค่าเปลี่ยนจริง ลง Audit ครั้งเดียวแยกบรรทัดต่อเครื่อง */
+function apiAdminSetMachineScopes(token, changes) {
+  var admin = requireAuth_(token, 'ADMIN');
+  if (!Array.isArray(changes) || !changes.length) throw new Error('ไม่มีรายการให้จัดหมวด');
+  if (changes.length > 500) throw new Error('จัดหมวดได้ครั้งละไม่เกิน 500 เครื่อง');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var T = machinesTable_(), rows = machineRows_(T), byName = {};
+    rows.forEach(function (m) { (byName[m.name.toLowerCase()] = byName[m.name.toLowerCase()] || []).push(m); });
+    var plan = {};
+    changes.forEach(function (c) {
+      c = c || {};
+      var key = String(c.name == null ? '' : c.name).replace(/\s+/g, ' ').trim().toLowerCase();
+      var hit = byName[key];
+      if (!hit) throw new Error('ไม่พบเครื่อง "' + String(c.name == null ? '' : c.name).trim() + '" ในทะเบียน');
+      if (hit.length > 1) throw new Error('ชื่อเครื่อง "' + hit[0].name + '" ซ้ำในชีตทะเบียน — แก้ในชีตให้เหลือแถวเดียวก่อน');
+      var raw = String(c.scope == null ? '' : c.scope).trim(), sc = machineScopeOf_(raw);
+      if (raw && !sc) throw new Error('ขอบเขตงานของ "' + hit[0].name + '" ต้องเป็น Utility หรือ Facility (หรือเว้นว่าง)');
+      plan[hit[0].row] = { m: hit[0], scope: sc };
+    });
+    var diffs = [];
+    Object.keys(plan).forEach(function (r) {
+      var x = plan[r];
+      if (x.m.scope === x.scope) return;
+      T.sh.getRange(x.m.row, T.h[MACHINE_SCOPE_COL] + 1).setValue(x.scope);
+      diffs.push({ field: x.m.name + ' · ' + MACHINE_SCOPE_COL, oldValue: x.m.scope, newValue: x.scope });
+    });
+    if (diffs.length) {
+      SpreadsheetApp.flush();
+      clearCache();
+      writeAudit_('จัดหมวดขอบเขตงานเครื่องจักร', diffs.length + ' เครื่อง', diffs, admin.name);
+    }
+    var out = machinesPayload_(machinesTable_());
+    out.saved = diffs.length;
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** นำเข้าหลายเครื่องจากที่วางมาจาก Excel — เพิ่มเครื่องใหม่อย่างเดียว (ไม่ทับ ไม่แก้ของเดิม)
+    rows = [[รหัส, ชื่อ, ประเภท, อาคาร, ยี่ห้อ/รุ่น, ผู้ให้บริการ, ผู้ดูแล, ชื่อเดิม]] · opts = {defaultGroup, commit}
+    commit=false ตรวจอย่างเดียว · commit=true เขียนก็ต่อเมื่อ "ทุกแถวผ่าน" (ผิดข้อเดียวไม่เขียนอะไร กันทะเบียนครึ่ง ๆ กลาง ๆ) */
+function apiAdminImportMachines(token, rows, opts) {
+  var admin = requireAuth_(token, 'ADMIN');
+  opts = opts || {};
+  if (!Array.isArray(rows) || !rows.length) throw new Error('ไม่มีแถวให้นำเข้า');
+  if (rows.length > 300) throw new Error('นำเข้าได้ครั้งละไม่เกิน 300 แถว');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var T = machinesTable_(), cur = machineRows_(T), groups = machinesPayload_(T).groups;
+    var def = String(opts.defaultGroup == null ? '' : opts.defaultGroup).trim();
+    var taken = machineTaken_(cur, 0), good = [], results = [];
+    rows.forEach(function (r) {
+      var res = { name: '', ok: false, msg: '' };
+      try {
+        if (!Array.isArray(r)) throw new Error('รูปแบบแถวไม่ถูกต้อง');
+        if (r.length > 12) throw new Error('มี ' + r.length + ' คอลัมน์ (ต้องไม่เกิน 12: รหัส · ชื่อ · ประเภท · อาคาร · ยี่ห้อ/รุ่น · ผู้ให้บริการ · ผู้ดูแล · ชื่อเดิม · ลิงก์ฟอร์มเช็คชีต · ลิงก์ฟอร์มพารามิเตอร์ · ขอบเขตงาน · ผู้รับผิดชอบเครื่อง)');
+        var o = machineClean_({ code: r[0], name: r[1], group: r[2] || def, location: r[3], detail: r[4], provider: r[5], owner: r[6], aliases: r[7], checkUrl: r[8], paramUrl: r[9], scope: r[10], responsible: r[11] });
+        res.name = o.name;
+        machineGroupCheck_(o.group, groups);
+        machineClash_(taken, o);
+        machineTake_(taken, o);                      // แถวถัดไปที่ซ้ำกับแถวนี้ก็ต้องถูกจับ
+        good.push(o);
+        res.ok = true; res.msg = 'เพิ่มได้';
+      } catch (e) { res.msg = e.message; }
+      results.push(res);
+    });
+    var out = { results: results, okCount: good.length, errCount: results.length - good.length, committed: false };
+    if (opts.commit === true && out.errCount === 0) {
+      T.sh.getRange(T.sh.getLastRow() + 1, 1, good.length, T.width).setValues(good.map(function (o) { return machineRowValues_(T, o, true); }));
+      clearCache();
+      writeAudit_('นำเข้าเครื่องจักร', '', good.map(function (o) {
+        return { field: deFormula_(o.name) + ' · เพิ่มเครื่อง', oldValue: '', newValue: (o.code ? o.code + ' · ' : '') + o.group };
+      }), admin.name);
+      out.committed = true;
+      var fresh = machinesPayload_(machinesTable_());
+      out.machines = fresh.machines; out.groups = fresh.groups; out.owners = fresh.owners;
+    }
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ═══ งานวิศวกร — Track ติดตามงานและไทม์ไลน์ของวิศวกร ═══
+   เข้าได้เฉพาะ ENG (วิศวกร) · LEAD (หัวหน้างาน/ผู้จัดการ) · ADMIN — ช่าง/จอ TV เข้าไม่ได้ (บังคับที่ server ไม่ใช่แค่ซ่อนเมนู)
+   ทุกคนที่เข้าได้ "เห็นงานของทุกคน" · วิศวกรสร้าง/แก้ได้เฉพาะงานของตัวเอง · ผู้จัดการมอบงานให้ใครก็ได้และแก้ได้ทุกงาน · ทุกคนใส่ความเห็นได้
+   ไม่มีลบ — เลิกทำ = สถานะ "ยกเลิก" พร้อมเหตุผล · ทุกการเปลี่ยนลง ENG-บันทึก (ไทม์ไลน์ของงาน) และ Audit
+   ใช้ตัวช่วยของ R&D (rdUpsert_ rdText_ …) แต่เก็บคนละชีต (ENG-งาน / ENG-บันทึก) และไม่เขียน RD-Log */
+var SHEET_ENG    = 'ENG-งาน';
+var SHEET_ENGLOG = 'ENG-บันทึก';
+var SHEET_ENGPROJ = 'ENG-โปรเจค';
+var ENG_HEAD = ['รหัสงาน', 'ชื่องาน', 'ประเภท', 'เครื่องจักร', 'ผู้รับผิดชอบ', 'ความสำคัญ', 'สถานะ', 'วันเริ่ม', 'กำหนดเสร็จ',
+                'ความคืบหน้า', 'ใบแจ้งซ่อมที่เกี่ยวข้อง', 'รายละเอียด', 'สร้างโดย', 'สร้างเมื่อ', 'เสร็จเมื่อ', 'รหัสโปรเจค', 'รอหลังจากงาน'];   // สองคอลัมน์ท้ายเติมทีหลัง — ชีตเดิมถูกเติมให้เองตอนบันทึก · งานที่รหัสโปรเจคว่าง = งานเดี่ยว
+var ENGPROJ_HEAD = ['รหัสโปรเจค', 'ชื่อโปรเจค', 'ประเภท', 'เครื่องจักร', 'ผู้รับผิดชอบ', 'ความสำคัญ', 'สถานะ', 'วันเริ่ม', 'กำหนดเสร็จ',
+                    'รายละเอียด', 'สร้างโดย', 'สร้างเมื่อ', 'เสร็จเมื่อ'];
+var ENGLOG_HEAD = ['เวลา', 'รหัสงาน', 'ผู้บันทึก', 'ชนิด', 'ข้อความ'];
+var ENG_OPTS = {
+  types: ['ปรับปรุงเครื่องจักร', 'ติดตั้ง/ย้ายเครื่อง', 'เอกสาร/WI/มาตรฐาน', 'แก้ปัญหาซ้ำ (RCA)', 'แผน PM/ซ่อมบำรุง',
+          'โครงการลงทุน/จัดซื้อ', 'ลดต้นทุน/ประหยัดพลังงาน', 'อื่น ๆ'],
+  status: ['ยังไม่เริ่ม', 'กำลังทำ', 'รอผู้อื่น', 'ติดขัด', 'เสร็จ', 'ยกเลิก'],
+  pstatus: ['วางแผน', 'กำลังทำ', 'พักไว้', 'เสร็จ', 'ยกเลิก']
+};
+
+function engLevel_(u) {
+  var r = u && u.role;
+  if (isDcc_(u)) return '';
+  return (RANK[r] || 0) >= RANK.ADMIN || r === 'LEAD' ? 'manager' : r === 'ENG' ? 'engineer' : '';
+}
+
+function requireEng_(token) {
+  var u = requireAuth_(token);                     // ไม่ส่ง readOnlyOk → บัญชี TV ถูกปฏิเสธที่นี่
+  var lv = engLevel_(u);
+  if (!lv) throw new Error('หน้านี้สำหรับวิศวกรและผู้จัดการขึ้นไปเท่านั้น');
+  u.eng = lv;
+  return u;
+}
+
+function engPeople_() {
+  return team_().filter(function (m) { return m.role === 'ENG' || m.role === 'LEAD' || (RANK[m.role] || 0) >= RANK.ADMIN; })
+                .map(function (m) { return m.name; });
+}
+
+/** เพิ่มเหตุการณ์ในไทม์ไลน์ของงาน — เขียนต่อท้ายอย่างเดียว ล้มเหลวต้องไม่ทำให้งานหลักล้ม */
+function engLogAdd_(id, who, kind, text) {
+  try {
+    rdSheet_(SHEET_ENGLOG, ENGLOG_HEAD).appendRow([new Date().toISOString(), id, deFormula_(String(who || '')), kind, deFormula_(String(text || '').slice(0, 2000))]);
+  } catch (e) { Logger.log('ENG-บันทึก: ' + e.message); }
+}
+
+function apiEngBoard(token) {
+  var u = requireEng_(token);
+  return {
+    level: u.eng, me: u.name, today: rdToday_(), tasks: rdRead_(SHEET_ENG), projects: rdRead_(SHEET_ENGPROJ), people: engPeople_(),
+    goals: rdRead_(SHEET_ENGGOAL), meas: rdRead_(SHEET_ENGMEAS), kz: kzBoard_(rdToday_()),
+    kzDismissed: rdRead_(SHEET_ENGLOG).filter(function (l) { return l['ชนิด'] === 'ปฏิเสธข้อเสนอ'; }).length,
+    opts: { types: ENG_OPTS.types, status: ENG_OPTS.status, pstatus: ENG_OPTS.pstatus, priorities: PRIORITIES.map(function (p) { return p.key; }),
+            kz: { sources: KZ_SOURCES, dirs: KZ_DIRS, groups: KZ_GROUPS } }
+  };
+}
+
+function apiEngLog(token, id) {
+  requireEng_(token);
+  id = rdText_(id, 40, 'รหัสงาน', true);
+  return rdRead_(SHEET_ENGLOG).filter(function (o) { return String(o['รหัสงาน']) === id; })
+    .sort(function (a, b) { return String(a['เวลา']).localeCompare(String(b['เวลา'])); });
+}
+
+function apiEngNote(token, id, text) {
+  var u = requireEng_(token);
+  id = rdText_(id, 40, 'รหัสงาน', true);
+  var isProj = /^ENG-P-/.test(id);
+  if (!rdRead_(isProj ? SHEET_ENGPROJ : SHEET_ENG).some(function (o) { return String(o[isProj ? 'รหัสโปรเจค' : 'รหัสงาน']) === id; })) throw new Error('ไม่พบ' + (isProj ? 'โปรเจค ' : 'งาน ') + id);
+  var msg = rdText_(text, 500, 'ความเห็น', true, true);
+  engLogAdd_(id, u.name || u.email, 'ความเห็น', msg);
+  return { ok: true };
+}
+
+/** t = {id?, name, type, machine, owner, priority, status, start, due, pct, ticket, note, update?, reason?} */
+function apiEngSaveTask(token, t) { return engSaveTask_(requireEng_(token), t); }
+
+/** เนื้อของ apiEngSaveTask แยกออกมาให้ฟังก์ชันภายในเรียกได้ (เช่น สร้างงานย่อย "ทบทวนวิธีปรับปรุง") โดยใช้ผู้ใช้ที่ผ่าน requireEng_ แล้ว */
+function engSaveTask_(u, t) {
+  var who = u.name || u.email;
+  t = t || {};
+  var id = rdText_(t.id, 40, 'รหัสงาน');
+  var cur = id ? rdRead_(SHEET_ENG).filter(function (o) { return String(o['รหัสงาน']) === id; })[0] : null;
+  if (id && !cur) throw new Error('ไม่พบงาน ' + id);
+  var f = {
+    name: rdText_(t.name, 160, 'ชื่องาน', true), type: rdEnum_(t.type, ENG_OPTS.types, 'ประเภท'),
+    machine: rdText_(t.machine, 80, 'เครื่องจักร'), owner: rdText_(t.owner, 80, 'ผู้รับผิดชอบ', true),
+    priority: rdEnum_(t.priority || PRIORITY_DEFAULT, PRIORITIES.map(function (p) { return p.key; }), 'ความสำคัญ'),
+    status: rdEnum_(t.status || 'ยังไม่เริ่ม', ENG_OPTS.status, 'สถานะ'),
+    start: rdDate_(t.start, 'วันเริ่ม'), due: rdDate_(t.due, 'กำหนดเสร็จ'), pct: rdNum_(t.pct, 0, 100, 'ความคืบหน้า'),
+    ticket: rdText_(t.ticket, 40, 'ใบแจ้งซ่อมที่เกี่ยวข้อง'), note: rdText_(t.note, 1000, 'รายละเอียด', false, true)
+  };
+  var upd = rdText_(t.update, 500, 'บันทึกความคืบหน้า', false, true), reason = rdText_(t.reason, 300, 'เหตุผล', false, true);
+  if (f.start && f.due && f.due < f.start) throw new Error('กำหนดเสร็จต้องไม่ก่อนวันเริ่ม');
+
+  engGuard_(u, cur, f, reason, 'งาน');
+  if (f.machine) f.machine = assertKnownMachine_(f.machine);
+  if (f.status === 'เสร็จ') f.pct = 100;
+  /* โปรเจคกำหนดตอนสร้างงานแล้วเปลี่ยนไม่ได้ (งานอื่นอาจรอหลังงานนี้อยู่) · ว่าง = งานเดี่ยว */
+  var pid = cur ? String(cur['รหัสโปรเจค'] || '') : rdText_(t.project, 40, 'รหัสโปรเจค');
+  var proj = pid ? rdRead_(SHEET_ENGPROJ).filter(function (o) { return String(o['รหัสโปรเจค']) === pid; })[0] : null;
+  if (pid && !proj) throw new Error('ไม่พบโปรเจค ' + pid);
+  if (!cur && proj && proj['สถานะ'] === 'ยกเลิก') throw new Error('โปรเจค ' + pid + ' ยกเลิกแล้ว เพิ่มงานไม่ได้');
+  f.after = rdText_(t.after, 40, 'รอหลังจากงาน');
+  rdAfterCheck_(rdRead_(SHEET_ENG), pid, id, f.after);
+
+  var before = null, yy = rdToday_().slice(2, 4);
+  var out = rdUpsert_(SHEET_ENG, ENG_HEAD, id,
+    function (objs) { return 'ENG-' + yy + '-' + rdPad_(rdNextSeq_(objs, 'รหัสงาน', 'ENG-' + yy + '-'), 3); },
+    function (old) {
+      before = old;
+      var doneAt = f.status === 'เสร็จ' ? (old && old['สถานะ'] === 'เสร็จ' && old['เสร็จเมื่อ'] ? old['เสร็จเมื่อ'] : new Date().toISOString()) : '';
+      return ['', f.name, f.type, f.machine, f.owner, f.priority, f.status, f.start, f.due, f.pct === '' ? 0 : f.pct, f.ticket, f.note,
+              old ? old['สร้างโดย'] : who, old ? old['สร้างเมื่อ'] : new Date().toISOString(), doneAt, pid, f.after];
+    }, who, 'งานวิศวกร', true);
+
+  var key = out['รหัสงาน'];
+  if (!before) {
+    engLogAdd_(key, who, 'สร้างงาน', 'มอบให้ ' + f.owner + (pid ? ' · โปรเจค ' + pid : '') + (f.due ? ' · กำหนดเสร็จ ' + f.due : '') + ' · สถานะ ' + f.status);
+  } else {
+    engLogChange_(key, who, before, f, reason, [['ผู้รับผิดชอบ', 'ผู้รับผิดชอบ', f.owner, ''], ['สถานะ', 'สถานะ', f.status, ''], ['ความคืบหน้า', 'ความคืบหน้า', f.pct === '' ? 0 : f.pct, '%'],
+      ['วันเริ่ม', 'วันเริ่ม', f.start, ''], ['กำหนดเสร็จ', 'กำหนดเสร็จ', f.due, ''], ['ความสำคัญ', 'ความสำคัญ', f.priority, ''], ['รอหลังจากงาน', 'รอหลังจากงาน', f.after, '']]);
+  }
+  if (upd) engLogAdd_(key, who, 'อัปเดต', upd);
+  return out;
+}
+
+/** สิทธิ์เจ้าของ + เหตุผลยกเลิก ที่ใช้เหมือนกันทั้งงานและโปรเจค — วิศวกรสร้าง/แก้เฉพาะของตัวเอง มอบให้คนอื่นไม่ได้ · ผู้จัดการทำได้ทุกอย่าง · noun = 'งาน' | 'โปรเจค' */
+function engGuard_(u, cur, f, reason, noun) {
+  var who = u.name || u.email, curOwner = cur ? String(cur['ผู้รับผิดชอบ']) : '';
+  if (u.eng === 'engineer') {
+    if (!cur && f.owner !== who) throw new Error('วิศวกรสร้าง' + noun + 'ให้ตัวเองเท่านั้น — ให้ผู้จัดการมอบ' + noun + 'ให้คนอื่น');
+    if (cur && curOwner !== who) throw new Error('แก้ได้เฉพาะ' + noun + 'ของตัวเอง (หรือผู้จัดการ) — ใส่ความเห็นได้');
+    if (cur && f.owner !== curOwner) throw new Error('เปลี่ยนผู้รับผิดชอบได้เฉพาะผู้จัดการ');
+  }
+  if (engPeople_().indexOf(f.owner) < 0 && !(cur && curOwner === f.owner)) throw new Error('ผู้รับผิดชอบต้องเป็นวิศวกรหรือผู้จัดการที่ยังใช้งานอยู่ในระบบ');
+  if (f.status === 'ยกเลิก' && (!cur || cur['สถานะ'] !== 'ยกเลิก') && reason.length < 3) throw new Error('ต้องระบุเหตุผลที่ยกเลิก');
+  if (!cur && f.status === 'ยกเลิก') throw new Error('สร้าง' + noun + 'ใหม่เป็นสถานะยกเลิกไม่ได้');
+}
+
+/** ลงไทม์ไลน์เฉพาะค่าที่เปลี่ยนจริง — pairs = [[ป้าย, คอลัมน์, ค่าใหม่, หน่วย]] */
+function engLogChange_(key, who, before, f, reason, pairs) {
+  var ch = [];
+  pairs.forEach(function (x) {
+    var a = before[x[1]] == null ? '' : before[x[1]], b = x[2];
+    if (String(a) !== String(b)) ch.push(x[0] + ': ' + (a === '' ? '-' : a + x[3]) + ' → ' + (b === '' ? '-' : b + x[3]));
+  });
+  if (!ch.length) return;
+  var changed = before['สถานะ'] !== f.status;
+  engLogAdd_(key, who, changed ? 'เปลี่ยนสถานะ' : 'แก้ไข', ch.join(' · ') + (f.status === 'ยกเลิก' && changed ? ' · เหตุผล: ' + reason : ''));
+}
+
+/** เปลี่ยนสถานะงานด่วนจากแถวในตาราง — แตะเฉพาะสถานะ (+ความคืบหน้า 100% เมื่อเสร็จ) ไม่ตรวจช่องอื่นซ้ำ งานเก่าที่เครื่องจักรถูกลบจากทะเบียนแล้วจึงไม่ติด
+    สิทธิ์เดียวกับการแก้งาน (วิศวกร = เฉพาะของตัวเอง) · "ยกเลิก" ต้องมีเหตุผล จึงต้องผ่านฟอร์มแก้ ไม่ผ่านทางนี้ */
+function apiEngSetStatus(token, id, status, pct) {
+  var u = requireEng_(token), who = u.name || u.email;
+  id = rdText_(id, 40, 'รหัสงาน', true);
+  status = rdEnum_(status, ENG_OPTS.status.filter(function (s) { return s !== 'ยกเลิก'; }), 'สถานะ');
+  var cur = rdRead_(SHEET_ENG).filter(function (o) { return String(o['รหัสงาน']) === id; })[0];
+  if (!cur) throw new Error('ไม่พบงาน ' + id);
+  if (cur['สถานะ'] === 'ยกเลิก') throw new Error('งานที่ยกเลิกแล้วเปลี่ยนสถานะด่วนไม่ได้ — เปิดฟอร์มแก้');
+  engGuard_(u, cur, { owner: String(cur['ผู้รับผิดชอบ']), status: status }, '', 'งาน');
+  /* pct ใช้ตอนกด "ย้อนกลับ" เท่านั้น — เปิดงานกลับจากเสร็จแล้วคืนความคืบหน้าเดิม (ไม่ส่ง = คงค่าปัจจุบัน) · สถานะเสร็จเป็น 100% เสมอ */
+  var back = pct === undefined || pct === null || pct === '' ? '' : Number(rdNum_(pct, 0, 100, 'ความคืบหน้า'));
+  var before = null, pctNew = status === 'เสร็จ' ? 100 : back !== '' ? back : Number(cur['ความคืบหน้า']) || 0;
+  var out = rdUpsert_(SHEET_ENG, ENG_HEAD, id, null, function (old) {
+    before = old;
+    var row = ENG_HEAD.map(function (h) { return old[h] == null ? '' : old[h]; });
+    row[ENG_HEAD.indexOf('สถานะ')] = status;
+    row[ENG_HEAD.indexOf('ความคืบหน้า')] = pctNew;
+    row[ENG_HEAD.indexOf('เสร็จเมื่อ')] = status === 'เสร็จ' ? (old['สถานะ'] === 'เสร็จ' && old['เสร็จเมื่อ'] ? old['เสร็จเมื่อ'] : new Date().toISOString()) : '';
+    return row;
+  }, who, 'งานวิศวกร', true);
+  engLogChange_(id, who, before, { status: status }, '', [['สถานะ', 'สถานะ', status, ''], ['ความคืบหน้า', 'ความคืบหน้า', pctNew, '%']]);
+  return out;
+}
+
+/** p = {id?, name, type, machine, owner, priority, status, start, due, note, update?, reason?} — โปรเจค = กลุ่มของงานย่อย (งานที่ส่ง project = รหัสโปรเจคนี้) */
+function apiEngSaveProject(token, p) {
+  var u = requireEng_(token), who = u.name || u.email;
+  p = p || {};
+  var id = rdText_(p.id, 40, 'รหัสโปรเจค');
+  var cur = id ? rdRead_(SHEET_ENGPROJ).filter(function (o) { return String(o['รหัสโปรเจค']) === id; })[0] : null;
+  if (id && !cur) throw new Error('ไม่พบโปรเจค ' + id);
+  var f = {
+    name: rdText_(p.name, 120, 'ชื่อโปรเจค', true), type: rdEnum_(p.type, ENG_OPTS.types, 'ประเภท'),
+    machine: rdText_(p.machine, 80, 'เครื่องจักร'), owner: rdText_(p.owner, 80, 'ผู้รับผิดชอบ', true),
+    priority: rdEnum_(p.priority || PRIORITY_DEFAULT, PRIORITIES.map(function (x) { return x.key; }), 'ความสำคัญ'),
+    status: rdEnum_(p.status || 'วางแผน', ENG_OPTS.pstatus, 'สถานะ'),
+    start: rdDate_(p.start, 'วันเริ่ม'), due: rdDate_(p.due, 'กำหนดเสร็จ'), note: rdText_(p.note, 1000, 'รายละเอียด', false, true)
+  };
+  var upd = rdText_(p.update, 500, 'บันทึกความคืบหน้า', false, true), reason = rdText_(p.reason, 300, 'เหตุผล', false, true);
+  if (f.start && f.due && f.due < f.start) throw new Error('กำหนดเสร็จต้องไม่ก่อนวันเริ่ม');
+  engGuard_(u, cur, f, reason, 'โปรเจค');
+  if (f.machine) f.machine = assertKnownMachine_(f.machine);
+
+  var before = null, yy = rdToday_().slice(2, 4);
+  var out = rdUpsert_(SHEET_ENGPROJ, ENGPROJ_HEAD, id,
+    function (objs) { return 'ENG-P-' + yy + '-' + rdPad_(rdNextSeq_(objs, 'รหัสโปรเจค', 'ENG-P-' + yy + '-'), 2); },
+    function (old) {
+      before = old;
+      var doneAt = f.status === 'เสร็จ' ? (old && old['สถานะ'] === 'เสร็จ' && old['เสร็จเมื่อ'] ? old['เสร็จเมื่อ'] : new Date().toISOString()) : '';
+      return ['', f.name, f.type, f.machine, f.owner, f.priority, f.status, f.start, f.due, f.note,
+              old ? old['สร้างโดย'] : who, old ? old['สร้างเมื่อ'] : new Date().toISOString(), doneAt];
+    }, who, 'โปรเจควิศวกร', true);
+
+  var key = out['รหัสโปรเจค'];
+  if (before && before['สถานะ'] === 'วางแผน' && f.status !== 'วางแผน' && f.status !== 'ยกเลิก') kzRestart_(key, who);
+  if (!before) engLogAdd_(key, who, 'สร้างโปรเจค', 'ผู้รับผิดชอบ ' + f.owner + (f.due ? ' · กำหนดเสร็จ ' + f.due : '') + ' · สถานะ ' + f.status);
+  else engLogChange_(key, who, before, f, reason, [['ผู้รับผิดชอบ', 'ผู้รับผิดชอบ', f.owner, ''], ['สถานะ', 'สถานะ', f.status, ''],
+      ['วันเริ่ม', 'วันเริ่ม', f.start, ''], ['กำหนดเสร็จ', 'กำหนดเสร็จ', f.due, ''], ['ความสำคัญ', 'ความสำคัญ', f.priority, '']]);
+  if (upd) engLogAdd_(key, who, 'อัปเดต', upd);
+  return out;
+}
+
+/* ═══ รายงานผลงานวิศวกร (PDF + Excel) — ใช้ยื่นประกอบการประเมินผลงาน ═══
+   สิทธิ์: วิศวกรออกได้เฉพาะของตัวเอง · ผู้จัดการ/แอดมินออกของใครหรือทั้งทีมก็ได้ (ใช้ requireEng_ เดิม — ช่าง/TV เข้าไม่ได้)
+   ตัวเลขทุกตัวนิยามไว้ที่เดียว (engTaskFacts_ / engSummary_) และพิมพ์นิยามท้ายรายงานทุกฉบับ กันตีความคนละแบบเวลาประเมิน
+   ข้อมูลมาจากระบบนี้ล้วน ๆ: "ตรงเวลา" นับได้เฉพาะงานที่ปิดในระบบแล้วมีทั้งวันที่ปิดงานและกำหนดเสร็จ
+   PDF และ Excel ใช้ข้อมูลชุดเดียวกัน (engReportBuild_) — ตัวเลขในสองไฟล์จึงตรงกันเสมอ */
+var ENG_REPORT_DEFS = [
+  'ช่วงรายงาน: งานที่ช่วง "วันเริ่ม → วันที่ปิด/กำหนดเสร็จ" ซ้อนกับช่วงวันที่ที่เลือก (งานที่ยังไม่ปิดนับถึงวันที่ออกรายงาน) · วันเริ่มที่ว่างใช้วันที่สร้างงานแทน',
+  'งานทั้งหมด: ไม่นับงานที่ยกเลิก (แสดงจำนวนยกเลิกแยก)',
+  'เสร็จในช่วง: สถานะ "เสร็จ" และวันที่ปิดงานอยู่ในช่วงรายงาน',
+  'ตรงเวลา: วันที่ปิดงาน ไม่เกินกำหนดเสร็จ · % ตรงเวลา = ตรงเวลา ÷ งานที่เสร็จในช่วงและมีกำหนดเสร็จ (งานที่ไม่มีกำหนดเสร็จไม่นำมาคิด)',
+  'เลยกำหนด: งานที่ยังไม่ปิด และกำหนดเสร็จผ่านมาแล้ว ณ วันที่ออกรายงาน',
+  'ความคืบหน้าเฉลี่ย: เฉลี่ยของงานที่ยังไม่ปิด · ความคืบหน้าโปรเจค = เฉลี่ยของงานย่อยที่แสดงในรายงาน (ไม่รวมที่ยกเลิก)',
+  'งานที่ปิดก่อนระบบเริ่มบันทึกวันที่ปิดงาน ไม่มีวันที่ปิด จึงไม่ถูกนับในช่วงรายงานและไม่นำมาคิด % ตรงเวลา',
+  'ผลลัพธ์ Kaizen: ก่อนทำ = ค่าก่อนทำของรอบ 1 · ล่าสุด = ผลวัดล่าสุดที่เดือนไม่เกินสิ้นช่วงรายงาน · เป้า = เป้าของรอบปัจจุบัน · "ถึงเป้าเดือน" = เดือนที่ผลวัดผ่านเป้าครั้งแรก (ไม่เปลี่ยนแม้โปรเจคถูกดึงกลับมาทบทวน) · ระยะ = สถานะ ณ วันที่ออกรายงาน'
+];
+
+/** วันที่ไทย (yyyy-mm-dd) จากค่าในชีต — รับทั้งวันที่ล้วนและเวลา ISO (UTC → +7) */
+function engDay_(v) {
+  var s = String(v == null ? '' : v).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  var t = Date.parse(s);
+  return isNaN(t) ? '' : new Date(t + 7 * 36e5).toISOString().slice(0, 10);
+}
+function engDayDiff_(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 864e5); }
+function engDayAdd_(a, n) { return new Date(Date.parse(a) + n * 864e5).toISOString().slice(0, 10); }
+function engThDay_(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  return m ? (+m[3]) + '/' + (+m[2]) + '/' + (+m[1] + 543) : '-';
+}
+
+/** ข้อเท็จจริงของงานหรือโปรเจคหนึ่งรายการ (ใช้กับทั้งสองชีต — คอลัมน์ วันเริ่ม/กำหนดเสร็จ/สถานะ/เสร็จเมื่อ ชื่อเหมือนกัน) */
+function engTaskFacts_(t, today) {
+  var st = String(t['สถานะ']), due = String(t['กำหนดเสร็จ'] || ''), start = String(t['วันเริ่ม'] || '') || engDay_(t['สร้างเมื่อ']);
+  var done = st === 'เสร็จ', cancel = st === 'ยกเลิก', open = !done && !cancel;
+  var doneDay = done ? engDay_(t['เสร็จเมื่อ']) : '';
+  var end = done ? (doneDay || due || start) : cancel ? (due || start) : (due && due > today ? due : today);
+  var lateDays = done && due && doneDay && doneDay > due ? engDayDiff_(due, doneDay) : open && due && due < today ? engDayDiff_(due, today) : 0;
+  var cls = done ? 'done' : cancel ? 'off' : lateDays ? 'late' : ['ติดขัด', 'รอผู้อื่น', 'พักไว้'].indexOf(st) >= 0 ? 'warn' : st === 'กำลังทำ' ? 'doing' : 'plan';
+  var onTime = done && due && doneDay ? doneDay <= due : null;       // จุดเดียวที่ตัดสิน "ตรงเวลา" — ตัวเลขสรุปและข้อความผลใช้ค่านี้ร่วมกัน
+  return { start: start, end: end, due: due, doneDay: doneDay, done: done, cancel: cancel, open: open, lateDays: lateDays, cls: cls, onTime: onTime,
+           result: done ? (onTime === null ? '-' : onTime ? 'ตรงเวลา' : 'ช้า ' + lateDays + ' วัน') : open && lateDays ? 'เลยกำหนด ' + lateDays + ' วัน' : '-' };
+}
+
+function engSummary_(rows, o) {
+  var live = rows.filter(function (r) { return !r.f.cancel; });
+  var doneIn = live.filter(function (r) { return r.f.done && r.f.doneDay >= o.from && r.f.doneDay <= o.to; });
+  var timed = doneIn.filter(function (r) { return r.f.onTime !== null; }), ontime = timed.filter(function (r) { return r.f.onTime; }).length;
+  var open = live.filter(function (r) { return r.f.open; });
+  return {
+    tasks: live.length, cancelled: rows.length - live.length, done: doneIn.length, timed: timed.length, onTime: ontime,
+    onTimePct: timed.length ? Math.round(ontime / timed.length * 100) : null,
+    open: open.length, overdue: open.filter(function (r) { return r.f.lateDays > 0; }).length,
+    avgProgressOpen: open.length ? Math.round(open.reduce(function (a, r) { return a + (Number(r.t['ความคืบหน้า']) || 0); }, 0) / open.length) : null
+  };
+}
+
+/** ตรวจตัวเลือกรายงาน — วิศวกรถูกบังคับเป็นของตัวเองเสมอ */
+function engReportOpts_(u, o) {
+  o = o || {};
+  var from = rdDate_(o.from, 'วันที่เริ่มรายงาน'), to = rdDate_(o.to, 'วันที่สิ้นสุดรายงาน');
+  if (!from || !to) throw new Error('ต้องระบุช่วงวันที่ของรายงาน');
+  if (to < from) throw new Error('วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่ม');
+  if (engDayDiff_(from, to) > 800) throw new Error('ช่วงรายงานยาวเกิน 2 ปี — แบ่งเป็นหลายฉบับ');
+  var who = rdText_(o.who, 80, 'ผู้รับผิดชอบ'), me = u.name || u.email;
+  if (u.eng === 'engineer') {
+    if (who && who !== me) throw new Error('วิศวกรออกรายงานได้เฉพาะของตัวเอง');
+    who = me;
+  }
+  return { from: from, to: to, who: who, name: rdText_(o.name, 80, 'ชื่อวิศวกร'), position: rdText_(o.position, 80, 'ตำแหน่ง'),
+           today: rdToday_(), gantt: o.gantt !== false, history: o.history !== false, by: me };
+}
+
+function engSlim_(r, projName) {
+  var t = r.t, f = r.f;
+  return { id: t['รหัสงาน'], name: t['ชื่องาน'], type: t['ประเภท'], machine: t['เครื่องจักร'], owner: t['ผู้รับผิดชอบ'], priority: t['ความสำคัญ'], status: t['สถานะ'],
+           start: f.start, due: f.due, doneDay: f.doneDay, pct: Number(t['ความคืบหน้า']) || 0, after: t['รอหลังจากงาน'] || '', project: t['รหัสโปรเจค'] || '',
+           projectName: projName || '', result: f.result, e: f.end, cls: f.cls };
+}
+
+function engReportBuild_(o) {
+  var tasks = rdRead_(SHEET_ENG), projs = rdRead_(SHEET_ENGPROJ), logs = o.history ? rdRead_(SHEET_ENGLOG) : [];
+  var mine = function (r) { return !o.who || String(r['ผู้รับผิดชอบ']) === o.who; };
+  var inScope = function (f) { return f.start <= o.to && f.end >= o.from; };
+  var rows = [];
+  tasks.forEach(function (t) { if (mine(t)) { var f = engTaskFacts_(t, o.today); if (inScope(f)) rows.push({ t: t, f: f }); } });
+  var byProj = {};
+  rows.forEach(function (r) { var p = String(r.t['รหัสโปรเจค'] || ''); if (p) (byProj[p] = byProj[p] || []).push(r); });
+  var byStart = function (a, b) { return String(a.f.start).localeCompare(String(b.f.start)) || String(a.t['รหัสงาน']).localeCompare(String(b.t['รหัสงาน'])); };
+  var projOut = [], names = {};
+  projs.forEach(function (p) {
+    var pid = String(p['รหัสโปรเจค']), f = engTaskFacts_(p, o.today), own = mine(p);
+    names[pid] = p['ชื่อโปรเจค'];
+    if (!byProj[pid] && !(own && inScope(f))) return;
+    var ts = (byProj[pid] || []).slice().sort(byStart), live = ts.filter(function (r) { return !r.f.cancel; });
+    projOut.push({ id: pid, name: p['ชื่อโปรเจค'], type: p['ประเภท'], machine: p['เครื่องจักร'], owner: p['ผู้รับผิดชอบ'], priority: p['ความสำคัญ'], status: p['สถานะ'],
+      start: f.start, due: f.due, doneDay: f.doneDay, own: own, e: f.end, cls: f.cls,
+      pct: live.length ? Math.round(live.reduce(function (a, r) { return a + (Number(r.t['ความคืบหน้า']) || 0); }, 0) / live.length) : null,
+      tasks: ts.map(function (r) { return engSlim_(r, p['ชื่อโปรเจค']); }) });
+  });
+  projOut.sort(function (a, b) { return String(a.start).localeCompare(String(b.start)) || a.id.localeCompare(b.id); });
+  var standalone = rows.filter(function (r) { return !r.t['รหัสโปรเจค']; }).sort(byStart).map(function (r) { return engSlim_(r, ''); });
+
+  var ids = {}, nameOf = {};
+  rows.forEach(function (r) { ids[r.t['รหัสงาน']] = 1; nameOf[r.t['รหัสงาน']] = r.t['ชื่องาน']; });
+  projOut.forEach(function (p) { ids[p.id] = 1; nameOf[p.id] = p.name; });
+  var hist = [], more = {}, per = {};
+  logs.forEach(function (l) {
+    var id = String(l['รหัสงาน']), day = engDay_(l['เวลา']);
+    if (!ids[id] || day < o.from || day > o.to) return;
+    (per[id] = per[id] || []).push({ id: id, name: nameOf[id], day: day, time: String(l['เวลา']), by: l['ผู้บันทึก'], kind: l['ชนิด'], text: String(l['ข้อความ'] || '').slice(0, 300) });
+  });
+  Object.keys(per).sort().forEach(function (id) {
+    var a = per[id].sort(function (x, y) { return x.time.localeCompare(y.time); });
+    if (a.length > 15) { more[id] = a.length - 15; a = a.slice(-15); }
+    hist = hist.concat(a);
+  });
+
+  /* ผลลัพธ์ Kaizen ต่อโปรเจค: ก่อนทำ = ค่าก่อนทำของรอบ 1 · ล่าสุด = ผลวัดล่าสุดที่เดือนไม่เกินสิ้นช่วงรายงาน · เป้า/ระยะ = ของรอบปัจจุบัน
+     ถึงเป้าครั้งแรก = ถึงเป้าเดือนของรอบ 1 — ไม่ยุ่งกับสถานะ/วันที่จบของโปรเจค ตัวเลขเสร็จ/ตรงเวลาเดิมของรายงานจึงไม่เปลี่ยนเมื่อถูกดึงกลับทบทวน */
+  var goals = rdRead_(SHEET_ENGGOAL), allMeas = rdRead_(SHEET_ENGMEAS), toMonth = o.to.slice(0, 7), fromMonth = o.from.slice(0, 7), kaizen = [];
+  /* โปรเจคที่อยู่ในรายงานอยู่แล้ว + โปรเจคของคนที่ออกรายงานที่ปิดไปแล้วแต่ยังมีเป้า/ผลวัดในช่วงนี้ (Kaizen ต่อเนื่องหลังปิดโปรเจคคือผลงานของปีที่วัด) */
+  var inOut = {}, pById = {};
+  projOut.forEach(function (p) { inOut[p.id] = 1; });
+  projs.forEach(function (p) { pById[String(p['รหัสโปรเจค'])] = p; });
+  var activeKz = function (pid) {
+    return allMeas.some(function (m) { return String(m['รหัสโปรเจค']) === pid && String(m['เดือน']) >= fromMonth && String(m['เดือน']) <= toMonth; }) ||
+           goals.some(function (g) { return String(g['รหัสโปรเจค']) === pid && engDay_(g['ตั้งเมื่อ']) >= o.from && engDay_(g['ตั้งเมื่อ']) <= o.to; });
+  };
+  var cand = projOut.map(function (p) { return pById[p.id]; }).concat(projs.filter(function (p) {
+    var pid = String(p['รหัสโปรเจค']); return !inOut[pid] && mine(p) && activeKz(pid);
+  }).sort(function (a, b) { return String(a['รหัสโปรเจค']).localeCompare(String(b['รหัสโปรเจค'])); }));
+  cand.forEach(function (p) {
+    var pid = String(p['รหัสโปรเจค']);
+    var gs = goals.filter(function (g) { return String(g['รหัสโปรเจค']) === pid && engDay_(g['ตั้งเมื่อ']) <= o.to; }).sort(function (a, b) { return Number(a['รอบ']) - Number(b['รอบ']); });
+    if (!gs.length) return;
+    var cur = gs[gs.length - 1], first = gs[0];
+    var ms = allMeas.filter(function (m) { return String(m['รหัสโปรเจค']) === pid && String(m['เดือน']) <= toMonth; }).sort(function (a, b) { return String(a['เดือน']).localeCompare(String(b['เดือน'])); });
+    var last = ms.length ? ms[ms.length - 1] : null;
+    kaizen.push({ id: pid, name: p['ชื่อโปรเจค'], owner: String(p['ผู้รับผิดชอบ']), own: mine(p), metric: cur['ตัวชี้วัด'], unit: cur['หน่วย'], dir: cur['ทิศทาง'], source: cur['แหล่งค่า'], rounds: gs.length,
+      baseline: Number(first['ค่าก่อนทำ']), latest: last ? Number(last['ค่า']) : null, latestMonth: last ? String(last['เดือน']) : '', target: Number(cur['เป้า']),
+      firstReached: String(first['ถึงเป้าเดือน'] || ''), phase: cur['ระยะ'] });
+  });
+
+  var people = {};
+  rows.forEach(function (r) { var w = String(r.t['ผู้รับผิดชอบ']); (people[w] = people[w] || []).push(r); });
+  return {
+    who: o.who, name: o.name, position: o.position, from: o.from, to: o.to, today: o.today, by: o.by, withGantt: o.gantt, withHistory: o.history,
+    summary: engSummary_(rows, o), projectCount: projOut.length, projectDone: projOut.filter(function (p) { return p.status === 'เสร็จ'; }).length,
+    byPerson: o.who ? [] : Object.keys(people).sort().map(function (n) { var s = engSummary_(people[n], o); s.name = n; return s; }),
+    projects: projOut, standalone: standalone, history: hist, historyMore: more, kaizen: kaizen, defs: ENG_REPORT_DEFS
+  };
+}
+
+function apiEngReportData(token, o) {
+  var u = requireEng_(token), opts = engReportOpts_(u, o), d = engReportBuild_(opts);
+  writeAudit_('ออกรายงานผลงานวิศวกร (Excel)', (opts.who || 'ทั้งทีม') + ' ' + opts.from + '..' + opts.to, [], u.name || u.email);
+  return d;
+}
+
+function apiEngReportPdf(token, o) {
+  var u = requireEng_(token), opts = engReportOpts_(u, o), d = engReportBuild_(opts);
+  var fname = 'รายงานผลงานวิศวกร_' + (opts.who || 'ทั้งทีม') + '_' + opts.from + '_' + opts.to;
+  var pdf = Utilities.newBlob(engReportHtml_(d), 'text/html', fname + '.html').getAs('application/pdf').setName(fname + '.pdf');
+  writeAudit_('ออกรายงานผลงานวิศวกร (PDF)', (opts.who || 'ทั้งทีม') + ' ' + opts.from + '..' + opts.to, [], u.name || u.email);
+  return { name: pdf.getName(), base64: Utilities.base64Encode(pdf.getBytes()) };
+}
+
+/** สรุปสั้นให้หน้าต่างออกรายงานแสดงสด ("จะรวม N โปรเจค · M งาน") — สิทธิ์/ตรวจช่วงวันที่เหมือนตัวจริง แต่ไม่ลง Audit เพราะยังไม่ได้ออกเอกสาร */
+function apiEngReportPreview(token, o) {
+  var u = requireEng_(token), opts = engReportOpts_(u, o);
+  opts.history = false;
+  var d = engReportBuild_(opts);
+  return { projects: d.projectCount, tasks: d.summary.tasks, done: d.summary.done, timed: d.summary.timed, onTimePct: d.summary.onTimePct, overdue: d.summary.overdue };
+}
+
+var ENG_GANTT_COLOR = { done: '#16a34a', doing: '#2563eb', late: '#dc2626', warn: '#f59e0b', plan: '#cbd5e1' };
+
+/** Gantt แบบตาราง (ช่องสีต่อช่วงเวลา) — แปลงเป็น PDF ได้ชัวร์กว่าแท่งที่วางด้วยเปอร์เซ็นต์ */
+function engGanttHtml_(d) {
+  var items = [];
+  d.projects.forEach(function (p) {
+    if (p.status !== 'ยกเลิก') items.push({ label: p.id + ' ' + p.name, sub: p.owner, s: p.start, e: p.e, cls: p.cls, head: true });
+    p.tasks.forEach(function (t) { if (t.status !== 'ยกเลิก') items.push({ label: t.id + ' ' + t.name, sub: t.owner + ' · ' + t.status, s: t.start, e: t.e, cls: t.cls }); });
+  });
+  d.standalone.forEach(function (t) { if (t.status !== 'ยกเลิก') items.push({ label: t.id + ' ' + t.name, sub: t.owner + ' · ' + t.status, s: t.start, e: t.e, cls: t.cls }); });
+  if (!items.length) return '<p class="sm">ไม่มีงานให้แสดง</p>';
+  var days = engDayDiff_(d.from, d.to) + 1, nb = Math.min(24, days), size = Math.ceil(days / nb);
+  nb = Math.ceil(days / size);
+  var k = Math.max(1, Math.ceil(nb / 8)), head = '', cols = '';
+  for (var i = 0; i < nb; i += k) {
+    var ds = engDayAdd_(d.from, i * size), m = /^\d{4}-(\d{2})-(\d{2})$/.exec(ds);
+    head += '<td colspan="' + Math.min(k, nb - i) + '" class="sm" style="background:#f3f4f6">' + (+m[2]) + '/' + (+m[1]) + '</td>';
+  }
+  for (var c = 0; c < nb; c++) cols += '<col style="width:' + (62 / nb).toFixed(3) + '%">';
+  var rowsHtml = items.map(function (it) {
+    var cells = '';
+    for (var b = 0; b < nb; b++) {
+      var bs = engDayAdd_(d.from, b * size), be = engDayAdd_(d.from, b * size + size - 1);
+      var on = it.s && it.s <= be && it.e >= bs, tod = d.today >= bs && d.today <= be;
+      cells += '<td style="padding:0;height:11px;border:1px solid #e5e7eb;' + (on ? 'background:' + (ENG_GANTT_COLOR[it.cls] || '#cbd5e1') + ';' : '') + (tod ? 'border-left:2px solid #dc2626;' : '') + '"></td>';
+    }
+    return '<tr><td style="width:38%"' + (it.head ? ' class="b"' : '') + '>' + esc_(it.label) + '<div class="sm">' + esc_(it.sub) + '</div></td>' + cells + '</tr>';
+  }).join('');
+  var legend = [['done', 'เสร็จ'], ['doing', 'กำลังทำ'], ['late', 'เลยกำหนด'], ['warn', 'ติดขัด/รอผู้อื่น/พักไว้'], ['plan', 'ยังไม่เริ่ม']].map(function (x) {
+    return '<span style="display:inline-block;width:10px;height:8px;background:' + ENG_GANTT_COLOR[x[0]] + ';margin:0 3px 0 8px"></span>' + x[1];
+  }).join('');
+  return '<table style="table-layout:fixed"><colgroup><col style="width:38%">' + cols + '</colgroup><tr><td class="sm" style="background:#f3f4f6">งาน (แถวหนาคือโปรเจค)</td>' + head + '</tr>' + rowsHtml + '</table>' +
+         '<div class="sm" style="margin-top:3px">สัญลักษณ์:' + legend + ' · เส้นแดงตั้ง = วันที่ออกรายงาน</div>';
+}
+
+function engReportHtml_(d) {
+  var S = d.summary, n = function (v) { return v == null ? '-' : v; };
+  var css = '@page{size:A4 portrait;margin:12mm}' +
+    'body{font-family:"Sarabun","TH Sarabun New","Noto Sans Thai",sans-serif;color:#111;margin:0;font-size:11px;line-height:1.4}' +
+    'h1{font-size:20px;margin:0}h2{font-size:14px;margin:14px 0 4px;border-bottom:2px solid #166534;padding-bottom:2px;color:#166534}h3{font-size:12px;margin:10px 0 2px}' +
+    'table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:2px 4px;vertical-align:top;font-size:10px;word-wrap:break-word}th{background:#e5e7eb;text-align:left}' +
+    '.k{text-align:center}.kn{font-size:18px;font-weight:700}.kl{font-size:9px;color:#444}.sm{font-size:9px;color:#555}.b{font-weight:700}.r{text-align:right}';
+  var kpi = function (label, val, sub) { return '<td class="k"><div class="kn">' + esc_(val) + '</div><div class="kl">' + label + '</div><div class="sm">' + esc_(sub || '') + '</div></td>'; };
+  var taskTable = function (ts) {
+    return '<table><tr><th style="width:11%">รหัส</th><th>งาน</th><th style="width:12%">ผู้รับผิดชอบ</th><th style="width:9%">สถานะ</th><th style="width:9%">เริ่ม</th><th style="width:9%">กำหนด</th><th style="width:9%">ปิดงาน</th><th style="width:12%">ผล</th><th style="width:5%">%</th></tr>' +
+      ts.map(function (t) {
+        return '<tr><td>' + esc_(t.id) + '</td><td>' + esc_(t.name) + (t.machine ? '<div class="sm">เครื่อง: ' + esc_(t.machine) + '</div>' : '') + (t.after ? '<div class="sm">รอหลัง ' + esc_(t.after) + '</div>' : '') + '</td><td>' + esc_(t.owner) +
+          '</td><td>' + esc_(t.status) + '</td><td>' + engThDay_(t.start) + '</td><td>' + engThDay_(t.due) + '</td><td>' + engThDay_(t.doneDay) + '</td><td>' + esc_(t.result) + '</td><td class="r">' + t.pct + '</td></tr>';
+      }).join('') + '</table>';
+  };
+  var h = '<meta charset="utf-8"><style>' + css + '</style>' +
+    '<table style="border:none"><tr><td style="border:none;width:70px"><img src="' + FORM_LOGO + '" style="height:34px"></td><td style="border:none"><h1>รายงานผลงานวิศวกร</h1>' +
+    '<div>ชื่อ: <b>' + esc_(d.name || d.who || 'ทั้งทีมวิศวกร') + '</b>' + (d.position ? ' · ตำแหน่ง: ' + esc_(d.position) : '') + ' · ช่วงรายงาน ' + engThDay_(d.from) + ' – ' + engThDay_(d.to) + '</div></td></tr></table>' +
+
+    '<h2>1. สรุปตัวเลข</h2><table><tr>' +
+    kpi('โปรเจค', d.projectCount, 'เสร็จแล้ว ' + d.projectDone) + kpi('งานย่อย/งานทั้งหมด', S.tasks, 'ยกเลิก ' + S.cancelled) + kpi('เสร็จในช่วงรายงาน', S.done, 'มีกำหนดเสร็จ ' + S.timed) +
+    kpi('ปิดงานตรงเวลา', S.onTimePct == null ? '-' : S.onTimePct + '%', S.onTime + ' จาก ' + S.timed + ' งาน') +
+    '</tr><tr>' + kpi('ยังไม่ปิด', S.open, 'ณ ' + engThDay_(d.today)) + kpi('เลยกำหนด', S.overdue, 'ของงานที่ยังไม่ปิด') + kpi('ความคืบหน้าเฉลี่ย (งานที่ยังไม่ปิด)', S.avgProgressOpen == null ? '-' : S.avgProgressOpen + '%', '') + '<td style="border:none"></td></tr></table>';
+  if (d.byPerson.length) {
+    h += '<h3>แยกรายบุคคล</h3><table><tr><th>ชื่อ</th><th class="r">งาน</th><th class="r">เสร็จในช่วง</th><th class="r">ตรงเวลา</th><th class="r">% ตรงเวลา</th><th class="r">ยังไม่ปิด</th><th class="r">เลยกำหนด</th></tr>' +
+      d.byPerson.map(function (p) {
+        return '<tr><td>' + esc_(p.name) + '</td><td class="r">' + p.tasks + '</td><td class="r">' + p.done + '</td><td class="r">' + p.onTime + '/' + p.timed + '</td><td class="r">' + (p.onTimePct == null ? '-' : p.onTimePct + '%') + '</td><td class="r">' + p.open + '</td><td class="r">' + p.overdue + '</td></tr>';
+      }).join('') + '</table>';
+  }
+  h += '<h2>2. โปรเจคและงานย่อย</h2>';
+  if (!d.projects.length && !d.standalone.length) h += '<p class="sm">ไม่มีงานในช่วงรายงาน</p>';
+  d.projects.forEach(function (p) {
+    h += '<h3>' + esc_(p.id) + ' · ' + esc_(p.name) + '</h3><div class="sm">ผู้รับผิดชอบโปรเจค ' + esc_(p.owner) + ' · สถานะ ' + esc_(p.status) + ' · ' + engThDay_(p.start) + ' – ' + engThDay_(p.due) +
+         (p.pct == null ? '' : ' · ความคืบหน้า ' + p.pct + '%') + (p.own || !d.who ? '' : ' · (งานของ ' + esc_(d.who) + ' ในโปรเจคที่ผู้อื่นรับผิดชอบ)') + '</div>' +
+         (p.tasks.length ? taskTable(p.tasks) : '<p class="sm">ไม่มีงานย่อยในช่วงรายงาน</p>');
+  });
+  if (d.standalone.length) h += '<h3>งานเดี่ยว (ไม่อยู่ในโปรเจค)</h3>' + taskTable(d.standalone);
+  if (d.withGantt) h += '<h2>3. ไทม์ไลน์ (Gantt)</h2>' + engGanttHtml_(d);
+  if (d.withHistory) {
+    h += '<h2>4. บันทึกความคืบหน้าและประวัติงาน</h2>';
+    if (!d.history.length) h += '<p class="sm">ไม่มีบันทึกในช่วงรายงาน</p>';
+    var last = '';
+    d.history.forEach(function (x) {
+      if (x.id !== last) { h += '<h3>' + esc_(x.id) + ' · ' + esc_(x.name) + (d.historyMore[x.id] ? ' <span class="sm">(แสดง 15 รายการล่าสุด — ยังมีก่อนหน้าอีก ' + d.historyMore[x.id] + ')</span>' : '') + '</h3>'; last = x.id; }
+      h += '<div style="margin-left:8px"><b>' + engThDay_(x.day) + '</b> · ' + esc_(x.by) + ' · ' + esc_(x.kind) + ': ' + esc_(x.text) + '</div>';
+    });
+  }
+  if (d.kaizen.length) {
+    h += '<h2>5. ผลลัพธ์ Kaizen</h2><table><tr><th>โปรเจค</th><th>ตัวชี้วัด</th><th style="width:20%">ก่อนทำ → ล่าสุด → เป้า</th><th style="width:7%">รอบ</th><th style="width:13%">ถึงเป้าเดือน (ครั้งแรก)</th><th style="width:11%">ระยะ</th></tr>' +
+      d.kaizen.map(function (k) {
+        var u = k.unit ? ' ' + esc_(k.unit) : '';
+        return '<tr><td>' + esc_(k.id) + ' · ' + esc_(k.name) + '<div class="sm">เจ้าของ ' + esc_(k.owner) + (k.own || !d.who ? '' : ' · โปรเจคของผู้อื่น') + '</div></td><td>' + esc_(k.metric) + '<div class="sm">' + (k.dir === 'ลด' ? 'ลด ≤ ' : 'เพิ่ม ≥ ') + k.target + u + ' · ' + esc_(k.source) + '</div></td><td>' + k.baseline + ' → ' +
+          (k.latest === null ? '-' : k.latest) + ' → ' + k.target + u + (k.latestMonth ? '<div class="sm">ล่าสุดเดือน ' + esc_(k.latestMonth) + '</div>' : '') + '</td><td class="r">' + k.rounds + '</td><td>' + esc_(k.firstReached || '-') + '</td><td>' + esc_(k.phase) + '</td></tr>';
+      }).join('') + '</table>';
+  }
+  h += '<h2>นิยามตัวเลข</h2><ul class="sm" style="margin:0;padding-left:16px">' + d.defs.map(function (x) { return '<li>' + esc_(x) + '</li>'; }).join('') + '</ul>' +
+       '<div class="sm" style="margin-top:8px">ออกโดย ' + esc_(d.by) + ' เมื่อ ' + engThDay_(d.today) + ' · ข้อมูลจากระบบ EngineerHub (ชีต ENG-โปรเจค / ENG-งาน / ENG-บันทึก)</div>';
+  return h;
+}
+
+/* ═══ วงจร PDCA + Kaizen ของโปรเจควิศวกร — เครื่องยนต์กติกา (ฟังก์ชันบริสุทธิ์ ไม่แตะชีต) ═══
+   ดีไซน์: แผนการพัฒนาระบบ/2026-10-22-วงจร-PDCA-Kaizen-design.md
+   ทุกการเปลี่ยนสถานะที่มาจากผลวัดเป็น "ข้อเสนอ" ที่วิศวกรกดยืนยันเอง — ฟังก์ชันนี้แค่บอกว่าตอนนี้ควรเสนออะไร */
+function kzMonthAdd_(ym, n) {
+  var y = +ym.slice(0, 4), m = +ym.slice(5, 7) - 1 + n;
+  y += Math.floor(m / 12);
+  m = ((m % 12) + 12) % 12;
+  return y + '-' + (m < 9 ? '0' : '') + (m + 1);
+}
+
+function kzPass_(dir, value, target) { return dir === 'ลด' ? value <= target : value >= target; }
+
+/** เป้าที่เข้มขึ้นไม่ได้อีก (ลดถึง 0 · เพิ่มถึง 100%) ไม่เสนอ "เป้าใหม่" — ไม่งั้นวิศวกรที่ดีที่สุดถูกนับว่าปฏิเสธข้อเสนอทุกเดือน */
+function kzCanTighten_(g) {
+  var t = Number(g['เป้า']);
+  return g['ทิศทาง'] === 'ลด' ? !(t <= 0) : !(String(g['หน่วย'] || '').indexOf('%') >= 0 && t >= 100);
+}
+
+/** g = แถวรอบเป้าปัจจุบัน · meas = [{เดือน, ผ่าน}] ของรอบนี้ · today 'yyyy-mm-dd' · active = false เมื่อโปรเจควางแผน/ยกเลิก
+    คืน { missing: เดือนที่ถึงกำหนดแต่ยังไม่วัด, overdue: มีเดือนที่พ้นกำหนด (วันที่ graceDay ของเดือนถัดไป), nextDue, proposal: null | {kind, month, reason} }
+    เดือนที่ไม่มีค่า = ไม่ผ่านและไม่เกิน และตัดความ "ติดกัน" · ผลวัดก่อน นับตั้งแต่เดือน ถูกเมินในการตัดสินข้อเสนอ */
+function kzEvaluate_(g, meas, today, graceDay, active) {
+  var out = { missing: [], overdue: false, nextDue: today.slice(0, 7), proposal: null };
+  if (!active) return out;
+  var thisMonth = today.slice(0, 7), start = g['เริ่มวัดเดือน'] || thisMonth, byMonth = {};
+  meas.forEach(function (m) { byMonth[m['เดือน']] = m['ผ่าน'] === true; });
+  var dd = (graceDay < 10 ? '0' : '') + graceDay;
+  for (var ym = start; ym < thisMonth; ym = kzMonthAdd_(ym, 1)) {
+    if (byMonth[ym] !== undefined) continue;
+    out.missing.push(ym);
+    if (today > kzMonthAdd_(ym, 1) + '-' + dd) out.overdue = true;
+  }
+  if (out.missing.length) out.nextDue = out.missing[0];
+
+  var phase = g['ระยะ'], from = g['นับตั้งแต่เดือน'] || '', dism = g['เลิกเสนอถึงเดือน'] || '';
+  var months = Object.keys(byMonth).filter(function (m) { return m >= from; }).sort();
+  var p = null;
+  if (phase === 'กำลังปรับปรุง' || phase === 'ทบทวน') {
+    var hit = months.filter(function (m) { return m > dism && byMonth[m]; })[0];
+    if (hit) p = { kind: phase === 'ทบทวน' ? 'resume' : 'close', month: hit, reason: 'ผลวัดเดือน ' + hit + ' ผ่านเป้า' };
+    else if (phase === 'กำลังปรับปรุง' && g['เป้าก่อนหน้า'] !== undefined && g['เป้าก่อนหน้า'] !== '' && months.length) {
+      /* รอบ ≥ 2 ที่ยังไม่ถึงเป้าใหม่ — ยังไม่ถึงเป้าใหม่เป็นเรื่องปกติ แต่ถ้าผลย้อนแย่เกิน "เป้ารอบก่อน" 2 เดือนติด (หรือ 2 ใน 3 เดือน)
+         = ถอยหลังจากที่เคยทำได้ → เสนอดึงกลับทบทวน (spec ข้อ 8 เกณฑ์รับข้อ 4: รอบ 2 ผล 11 แล้ว 15) */
+      var bad = {};
+      meas.forEach(function (m) { if (m['ค่า'] !== undefined && m['เดือน'] >= from) bad[m['เดือน']] = !kzPass_(g['ทิศทาง'], Number(m['ค่า']), Number(g['เป้าก่อนหน้า'])); });
+      var Lr = months[months.length - 1], Lr1 = kzMonthAdd_(Lr, -1), Lr2 = kzMonthAdd_(Lr, -2);
+      var nbad = [Lr2, Lr1, Lr].filter(function (m) { return bad[m] === true; }).length;
+      if (bad[Lr] === true && bad[Lr1] === true) p = { kind: 'pullback', month: Lr, reason: 'ถอยหลัง: เกินเป้ารอบก่อน (' + g['เป้าก่อนหน้า'] + ') 2 เดือนติด (' + Lr1 + ', ' + Lr + ')' };
+      else if (nbad >= 2) p = { kind: 'pullback', month: Lr, reason: 'ถอยหลัง: เกินเป้ารอบก่อน (' + g['เป้าก่อนหน้า'] + ') 2 ใน 3 เดือนล่าสุด (' + Lr2 + ' ถึง ' + Lr + ')' };
+      if (p && p.month <= dism) p = null;
+    }
+  } else if (phase === 'ติดตามผล' && months.length) {
+    var L = months[months.length - 1], L1 = kzMonthAdd_(L, -1), L2 = kzMonthAdd_(L, -2);
+    var has = function (m) { return byMonth[m] !== undefined && m >= from; };
+    var fails = [L2, L1, L].filter(function (m) { return has(m) && !byMonth[m]; }).length;
+    if (has(L1) && !byMonth[L] && !byMonth[L1]) p = { kind: 'pullback', month: L, reason: 'เกินเป้า 2 เดือนติด (' + L1 + ', ' + L + ')' };
+    else if (fails >= 2) p = { kind: 'pullback', month: L, reason: 'แกว่ง: เกินเป้า 2 ใน 3 เดือนล่าสุด (' + L2 + ' ถึง ' + L + ')' };
+    else if (has(L2) && has(L1) && byMonth[L2] && byMonth[L1] && byMonth[L] && kzCanTighten_(g)) p = { kind: 'raise', month: L, reason: 'อยู่ในเป้า 3 เดือนติด (' + L2 + ' ถึง ' + L + ')' };
+    if (p && p.month <= dism) p = null;
+  }
+  out.proposal = p;
+  return out;
+}
+
+/* ── ข้อมูล: ชีต ENG-รอบเป้า (หนึ่งแถวต่อรอบ) และ ENG-ผลวัด (หนึ่งแถวต่อโปรเจคต่อเดือน) — สร้างเองตอนใช้ครั้งแรก ──
+   ค่า "ผ่าน" เก็บเป็นข้อความ ผ่าน/ไม่ผ่าน (ชีตตั้งรูปแบบข้อความไว้ ค่าบูลีนไม่คงที่) */
+var SHEET_ENGGOAL = 'ENG-รอบเป้า', SHEET_ENGMEAS = 'ENG-ผลวัด';
+var ENGGOAL_HEAD = ['รหัสรอบ', 'รหัสโปรเจค', 'รอบ', 'ตัวชี้วัด', 'หน่วย', 'ทิศทาง', 'แหล่งค่า', 'กลุ่มเครื่อง', 'ค่าก่อนทำ', 'เป้า',
+                    'เริ่มวัดเดือน', 'ถึงเป้าเดือน', 'ระยะ', 'นับตั้งแต่เดือน', 'เลิกเสนอถึงเดือน', 'ตั้งโดย', 'ตั้งเมื่อ'];   // รหัสรอบ = "<รหัสโปรเจค>#<รอบ>"
+var ENGMEAS_HEAD = ['รหัสผลวัด', 'รหัสโปรเจค', 'รอบ', 'เดือน', 'ค่า', 'เป้า', 'ผ่าน', 'แหล่งค่า', 'หมายเหตุ', 'บันทึกโดย', 'บันทึกเมื่อ'];   // รหัสผลวัด = "<รหัสโปรเจค>|<yyyy-mm>"
+var KZ_SOURCES = ['กรอกเอง', '%Breakdown ทั้งโรงงาน', '%Breakdown เครื่องที่ผูกโปรเจค', 'ชั่วโมงหยุดเครื่องที่ผูกโปรเจค', 'จำนวนครั้งที่เครื่องเสีย'];   // ลำดับ 2–4 ต้องมีเครื่องที่ผูกโปรเจค
+var KZ_DIRS = ['ลด', 'เพิ่ม'], KZ_PHASES = ['กำลังปรับปรุง', 'ติดตามผล', 'ทบทวน', 'จบรอบ'], KZ_GROUPS = ['', 'เครื่องจักรหลัก', 'เครื่องจักรรอง'];
+
+/** ตัวเลขล้วน ทศนิยมใช้จุด — ไม่ยอม "10%" / "9,5" / ว่าง / ตัวอักษร / ติดลบ (ผู้ใช้พิมพ์ผิดบ่อย ต้องบอกวิธีแก้ ไม่ใช่เงียบ) */
+function kzNum_(v, label) {
+  var s = String(v == null ? '' : v).trim();
+  if (typeof v === 'object' || !/^\d+(\.\d+)?$/.test(s)) throw new Error(label + ' — ใส่ตัวเลขล้วน ใช้จุดเป็นทศนิยม เช่น 9.5 (ไม่ต้องใส่ %)');
+  return Number(s);
+}
+
+/** วิศวกรแตะได้เฉพาะโปรเจคของตัวเอง · ผู้จัดการ/แอดมินได้ทุกโปรเจค */
+function engOwn_(u, proj) {
+  if (u.eng === 'engineer' && String(proj['ผู้รับผิดชอบ']) !== (u.name || u.email)) throw new Error('แก้ได้เฉพาะโปรเจคของตัวเอง (หรือผู้จัดการ)');
+}
+
+/** แถวรอบสูงสุดของโปรเจค = รอบปัจจุบัน */
+function kzGoalOf_(goals, pid) {
+  var mine = goals.filter(function (g) { return String(g['รหัสโปรเจค']) === pid; });
+  mine.sort(function (a, b) { return Number(b['รอบ']) - Number(a['รอบ']); });
+  return mine[0] || null;
+}
+
+/** สถานะ Kaizen ของทุกโปรเจคที่มีเป้า: { [pid]: {goal, rounds, last, ev, state} }
+    state = รอยืนยัน (มีข้อเสนอ) · ค้างวัด · ไม่งั้นเท่ากับระยะของรอบ — โปรเจควางแผน/ยกเลิกไม่นับค้างวัด */
+function kzBoard_(today) {
+  var goals = rdRead_(SHEET_ENGGOAL), meas = rdRead_(SHEET_ENGMEAS), grace = Number(cfg_('วันครบกำหนดวัดผล', 5)) || 5, out = {};
+  rdRead_(SHEET_ENGPROJ).forEach(function (p) {
+    var pid = String(p['รหัสโปรเจค']), g = kzGoalOf_(goals, pid);
+    if (!g) return;
+    var round = Number(g['รอบ']);
+    var ms = meas.filter(function (m) { return String(m['รหัสโปรเจค']) === pid && Number(m['รอบ']) === round; })
+                 .sort(function (a, b) { return String(a['เดือน']).localeCompare(String(b['เดือน'])); });
+    var active = p['สถานะ'] !== 'วางแผน' && p['สถานะ'] !== 'ยกเลิก';
+    var prev = goals.filter(function (x) { return String(x['รหัสโปรเจค']) === pid && Number(x['รอบ']) === round - 1; })[0];
+    var gEv = Object.assign({}, g, { 'เป้าก่อนหน้า': prev ? Number(prev['เป้า']) : '' });
+    var ev = kzEvaluate_(gEv, ms.map(function (m) { return { 'เดือน': String(m['เดือน']), 'ค่า': Number(m['ค่า']), 'ผ่าน': m['ผ่าน'] === 'ผ่าน' }; }), today, grace, active);
+    var last = ms.length ? ms[ms.length - 1] : null;
+    out[pid] = {
+      goal: g, rounds: goals.filter(function (x) { return String(x['รหัสโปรเจค']) === pid; }).length,
+      last: last ? { 'เดือน': last['เดือน'], 'ค่า': last['ค่า'], 'ผ่าน': last['ผ่าน'] === 'ผ่าน' } : null,
+      ev: ev, state: ev.proposal ? 'รอยืนยัน' : ev.overdue ? 'ค้างวัด' : g['ระยะ']
+    };
+  });
+  return out;
+}
+
+/** โปรเจคเพิ่งออกจาก "วางแผน": เดือนเริ่มวัดย้ายไปเดือนเต็มถัดไป (ถ้ายังไม่มีผลวัด) — ไม่งั้นเดือนที่ยังวางแผนอยู่จะกลายเป็น "ค้างวัด" ย้อนหลัง */
+function kzRestart_(pid, who) {
+  var g = kzGoalOf_(rdRead_(SHEET_ENGGOAL), pid);
+  if (!g || g['ระยะ'] !== 'กำลังปรับปรุง') return;
+  var round = Number(g['รอบ']);
+  if (rdRead_(SHEET_ENGMEAS).some(function (m) { return String(m['รหัสโปรเจค']) === pid && Number(m['รอบ']) === round; })) return;
+  var start = kzMonthAdd_(rdToday_().slice(0, 7), 1);
+  if (start === g['เริ่มวัดเดือน']) return;
+  rdUpsert_(SHEET_ENGGOAL, ENGGOAL_HEAD, g['รหัสรอบ'], null, function (old) {
+    var row = ENGGOAL_HEAD.map(function (h) { return old[h] == null ? '' : old[h]; });
+    row[ENGGOAL_HEAD.indexOf('เริ่มวัดเดือน')] = start;
+    return row;
+  }, who, 'เป้า Kaizen', true);
+  engLogAdd_(pid, who, 'แก้เป้า', 'เริ่มวัดผลเดือน ' + start + ' (โปรเจคเริ่มดำเนินการ)');
+}
+
+/** p = {project, metric, unit, dir, source, group, baseline, target} — โปรเจคที่ยังไม่มีเป้า = สร้างรอบ 1 · มีแล้ว = แก้รอบปัจจุบัน
+    (แก้ทิศทาง/แหล่งค่าไม่ได้เมื่อมีผลวัดแล้ว · ผลวัดเก่าคง "เป้า/ผ่าน" ที่บันทึกไว้ ณ ตอนนั้น) */
+function apiEngSaveGoal(token, p) {
+  var u = requireEng_(token), who = u.name || u.email;
+  p = p || {};
+  var pid = rdText_(p.project, 40, 'รหัสโปรเจค', true);
+  var proj = rdRead_(SHEET_ENGPROJ).filter(function (o) { return String(o['รหัสโปรเจค']) === pid; })[0];
+  if (!proj) throw new Error('ไม่พบโปรเจค ' + pid);
+  engOwn_(u, proj);
+  if (proj['สถานะ'] === 'ยกเลิก') throw new Error('โปรเจค ' + pid + ' ยกเลิกแล้ว ตั้งเป้าไม่ได้');
+  var f = {
+    metric: rdText_(p.metric, 60, 'ตัวชี้วัด', true), unit: rdText_(p.unit, 20, 'หน่วย'), dir: rdEnum_(p.dir, KZ_DIRS, 'ทิศทาง'),
+    source: rdEnum_(p.source, KZ_SOURCES, 'แหล่งค่า'), group: rdEnum_(p.group, KZ_GROUPS, 'กลุ่มเครื่อง'),
+    baseline: kzNum_(p.baseline, 'ค่าก่อนทำ'), target: kzNum_(p.target, 'เป้า')
+  };
+  if (KZ_SOURCES.indexOf(f.source) >= 2 && !proj['เครื่องจักร']) throw new Error('แหล่งค่ารายเครื่องต้องผูกเครื่องจักรกับโปรเจคก่อน (แก้โปรเจค → เครื่องจักรที่เกี่ยวข้อง)');
+  if (f.source !== KZ_SOURCES[1]) f.group = '';                            // กลุ่มเครื่องใช้เฉพาะ %Breakdown ทั้งโรงงาน
+  var cur = kzGoalOf_(rdRead_(SHEET_ENGGOAL), pid);
+  var round = cur ? Number(cur['รอบ']) : 1;
+  var hasMeas = !!cur && rdRead_(SHEET_ENGMEAS).some(function (m) { return String(m['รหัสโปรเจค']) === pid && Number(m['รอบ']) === round; });
+  if (cur && hasMeas && (cur['ทิศทาง'] !== f.dir || cur['แหล่งค่า'] !== f.source))
+    throw new Error('มีผลวัดแล้ว แก้ทิศทางหรือแหล่งค่าไม่ได้ (แก้เป้า/หน่วย/ตัวชี้วัดได้)');
+  /* ผ่อนเป้าเงียบ ๆ ทำให้ "ถึงเป้า" ไม่มีความหมาย — เมื่อมีผลวัดแล้ว หรือเป็นรอบ ≥ 2 วิศวกรทำให้เข้มขึ้นได้อย่างเดียว ผู้จัดการแก้ได้ทุกอย่าง (ลงไทม์ไลน์พร้อมชื่อผู้แก้) */
+  if (cur && u.eng === 'engineer') {
+    var oldT = Number(cur['เป้า']);
+    if ((hasMeas || round >= 2) && (f.dir === 'ลด' ? f.target > oldT : f.target < oldT)) throw new Error('เป้าของรอบนี้ทำให้เข้มขึ้นได้เท่านั้น (ตอนนี้ ' + oldT + ') — ผ่อนเป้าต้องให้ผู้จัดการแก้');
+    if (hasMeas && f.baseline !== Number(cur['ค่าก่อนทำ'])) throw new Error('มีผลวัดแล้ว ค่าก่อนทำแก้ไม่ได้ — ให้ผู้จัดการแก้');
+  }
+  var before = null;
+  var out = rdUpsert_(SHEET_ENGGOAL, ENGGOAL_HEAD, cur ? cur['รหัสรอบ'] : '', function () { return pid + '#1'; }, function (old) {
+    before = old;
+    return ['', pid, round, f.metric, f.unit, f.dir, f.source, f.group, f.baseline, f.target,
+            old ? old['เริ่มวัดเดือน'] : kzMonthAdd_(rdToday_().slice(0, 7), 1), old ? old['ถึงเป้าเดือน'] : '', old ? old['ระยะ'] : 'กำลังปรับปรุง',
+            old ? old['นับตั้งแต่เดือน'] : '', old ? old['เลิกเสนอถึงเดือน'] : '', old ? old['ตั้งโดย'] : who, old ? old['ตั้งเมื่อ'] : new Date().toISOString()];
+  }, who, 'เป้า Kaizen', true);
+  if (!before) engLogAdd_(pid, who, 'ตั้งเป้า', 'รอบ 1 · ' + f.metric + ' (' + f.dir + ') ค่าก่อนทำ ' + f.baseline + ' → เป้า ' + f.target + (f.unit ? ' ' + f.unit : ''));
+  else {
+    var ch = [['ตัวชี้วัด', 'metric'], ['หน่วย', 'unit'], ['ค่าก่อนทำ', 'baseline'], ['เป้า', 'target'], ['กลุ่มเครื่อง', 'group']].map(function (x) {
+      var a = before[x[0]] == null ? '' : before[x[0]];
+      return String(a) !== String(f[x[1]]) ? (x[0] === 'เป้า' || x[0] === 'ค่าก่อนทำ' ? x[0] + ': ' + a + ' → ' + f[x[1]] : x[0] + ': ' + (a === '' ? '-' : a) + ' → ' + (f[x[1]] === '' ? '-' : f[x[1]])) : '';
+    }).filter(String);
+    if (ch.length) engLogAdd_(pid, who, 'แก้เป้า', 'รอบ ' + round + ' · ' + ch.join(' · '));
+  }
+  return out;
+}
+
+/** p = {project, month: 'yyyy-mm', value, source: 'KPI'|'กรอกเอง', note} — คืน {meas, kz} (kz = สถานะใหม่ของโปรเจคนี้ ให้หน้าเว็บวาดใหม่ได้ทันที)
+    วัดได้เฉพาะเดือนที่จบแล้วและไม่ก่อน "เริ่มวัดเดือน" · เดือนซ้ำ = แก้ค่าเดิม (ลง Audit) · เก็บ "เป้า/ผ่าน" ณ ตอนบันทึก ไม่ตามเป้าที่แก้ทีหลัง
+    บันทึกผลไม่เปลี่ยนสถานะอะไรเอง — แค่ทำให้เกิด "ข้อเสนอ" ที่ kzBoard_ คำนวณให้ (ผู้ใช้กำหนด: วิศวกรกดยืนยันเสมอ) */
+function apiEngSaveMeasure(token, p) {
+  var u = requireEng_(token), who = u.name || u.email;
+  p = p || {};
+  var pid = rdText_(p.project, 40, 'รหัสโปรเจค', true);
+  var proj = rdRead_(SHEET_ENGPROJ).filter(function (o) { return String(o['รหัสโปรเจค']) === pid; })[0];
+  if (!proj) throw new Error('ไม่พบโปรเจค ' + pid);
+  engOwn_(u, proj);
+  if (proj['สถานะ'] === 'ยกเลิก') throw new Error('โปรเจค ' + pid + ' ยกเลิกแล้ว บันทึกผลวัดไม่ได้');
+  var g = kzGoalOf_(rdRead_(SHEET_ENGGOAL), pid);
+  if (!g) throw new Error('โปรเจค ' + pid + ' ยังไม่มีเป้าหมาย — ตั้งเป้าก่อนบันทึกผลวัด');
+  if (g['ระยะ'] === 'จบรอบ') throw new Error('รอบนี้จบแล้ว — บันทึกผลที่รอบปัจจุบัน');
+  var month = rdText_(p.month, 7, 'เดือน', true);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('เดือนต้องเป็นรูปแบบ ปปปป-ดด (ค.ศ.) เช่น 2026-11');
+  if (month >= rdToday_().slice(0, 7)) throw new Error('เดือน ' + month + ' วัดได้หลังสิ้นเดือน — เลือกเดือนที่ผ่านมาแล้ว');
+  if (month < g['เริ่มวัดเดือน']) throw new Error('เดือน ' + month + ' ก่อนเริ่มวัด (' + g['เริ่มวัดเดือน'] + ')');
+  var value = kzNum_(p.value, 'ค่าที่วัด'), src = p.source === 'KPI' ? 'KPI' : 'กรอกเอง', note = rdText_(p.note, 300, 'หมายเหตุ', false, true);
+  var round = Number(g['รอบ']), target = Number(g['เป้า']), ok = kzPass_(g['ทิศทาง'], value, target);
+  var key = pid + '|' + month, before = null;
+  var exists = rdRead_(SHEET_ENGMEAS).some(function (o) { return String(o['รหัสผลวัด']) === key; });
+  var out = rdUpsert_(SHEET_ENGMEAS, ENGMEAS_HEAD, exists ? key : '', function () { return key; }, function (old) {
+    before = old;
+    return ['', pid, round, month, value, target, ok ? 'ผ่าน' : 'ไม่ผ่าน', src, note, who, new Date().toISOString()];
+  }, who, 'ผลวัด Kaizen', true);
+  engLogAdd_(pid, who, 'วัดผล', 'เดือน ' + month + ': ' + value + (g['หน่วย'] ? ' ' + g['หน่วย'] : '') + ' (เป้า ' + (g['ทิศทาง'] === 'ลด' ? '≤ ' : '≥ ') + target + ' · ' + (ok ? 'ผ่าน' : 'ไม่ผ่าน') + ')' +
+    (before ? ' · แก้จากค่าเดิม ' + before['ค่า'] : '') + (note ? ' · ' + note : ''));
+  return { meas: out, kz: kzBoard_(rdToday_())[pid] };
+}
+
+/** ตั้งสถานะโปรเจคตรง ๆ (ใช้ตอนยืนยันปิดจาก Kaizen) — เวลาจบตั้งเมื่อกลายเป็น "เสร็จ" ไม่เลื่อนเมื่อเป็นอยู่แล้ว ลงไทม์ไลน์ "เปลี่ยนสถานะ" */
+function engProjSetStatus_(u, id, status) {
+  var who = u.name || u.email, before = null;
+  var out = rdUpsert_(SHEET_ENGPROJ, ENGPROJ_HEAD, id, null, function (old) {
+    before = old;
+    var row = ENGPROJ_HEAD.map(function (h) { return old[h] == null ? '' : old[h]; });
+    row[ENGPROJ_HEAD.indexOf('สถานะ')] = status;
+    row[ENGPROJ_HEAD.indexOf('เสร็จเมื่อ')] = status === 'เสร็จ' ? (old['สถานะ'] === 'เสร็จ' && old['เสร็จเมื่อ'] ? old['เสร็จเมื่อ'] : new Date().toISOString()) : '';
+    return row;
+  }, who, 'โปรเจควิศวกร', true);
+  engLogChange_(id, who, before, { status: status }, '', [['สถานะ', 'สถานะ', status, '']]);
+  return out;
+}
+
+/** แถวรอบในชีต ณ ตอนเขียน (ตรวจในล็อก) ต้องยังตรงกับที่ข้อเสนอคำนวณจาก — สองหน้าจอกดพร้อมกัน/ข้อเสนอเก่าจึงเขียนซ้ำไม่ได้ */
+function kzFresh_(old, g) {
+  ['ระยะ', 'นับตั้งแต่เดือน', 'เลิกเสนอถึงเดือน', 'เป้า'].forEach(function (k) {
+    if (String(old[k] == null ? '' : old[k]) !== String(g[k] == null ? '' : g[k])) throw new Error('ข้อเสนอนี้ไม่เป็นปัจจุบันแล้ว — โหลดหน้าใหม่');
+  });
+}
+
+function kzSetGoal_(g, set, who) {
+  return rdUpsert_(SHEET_ENGGOAL, ENGGOAL_HEAD, g['รหัสรอบ'], null, function (old) {
+    kzFresh_(old, g);
+    var row = ENGGOAL_HEAD.map(function (h) { return old[h] == null ? '' : old[h]; });
+    Object.keys(set).forEach(function (k) { row[ENGGOAL_HEAD.indexOf(k)] = set[k]; });
+    return row;
+  }, who, 'เป้า Kaizen', true);
+}
+
+var KZ_KIND_TH = { close: 'ปิดโปรเจค (ถึงเป้า)', resume: 'กลับสู่ติดตามผล', raise: 'ตั้งเป้าใหม่', pullback: 'ดึงกลับทบทวน' };
+
+/** p = {project, kind: 'close'|'resume'|'raise'|'pullback', act: 'confirm'|'dismiss', target?, reason?}
+    ทุกการเปลี่ยนจากผลวัดต้องวิศวกรกดยืนยัน (spec ข้อ 16) · ข้อเสนอต้องตรงกับที่ kzBoard_ คำนวณได้ ณ ตอนนี้ — ข้อเสนอเก่า/กดซ้ำถูกปฏิเสธ ไม่ทำซ้ำ
+    ปฏิเสธข้อเสนอได้โดยต้องมีเหตุผล · สถานะโปรเจค (สถานะ/เสร็จเมื่อ) เปลี่ยนเฉพาะ "ยืนยันปิด รอบ 1" เท่านั้น */
+function apiEngKzAct(token, p) {
+  var u = requireEng_(token), who = u.name || u.email;
+  p = p || {};
+  var pid = rdText_(p.project, 40, 'รหัสโปรเจค', true);
+  var proj = rdRead_(SHEET_ENGPROJ).filter(function (o) { return String(o['รหัสโปรเจค']) === pid; })[0];
+  if (!proj) throw new Error('ไม่พบโปรเจค ' + pid);
+  engOwn_(u, proj);
+  var act = rdEnum_(p.act, ['confirm', 'dismiss'], 'การกระทำ'), kind = rdEnum_(p.kind, ['close', 'resume', 'raise', 'pullback'], 'ชนิดข้อเสนอ');
+  var today = rdToday_(), st = kzBoard_(today)[pid], prop = st && st.ev.proposal;
+  if (!prop || prop.kind !== kind) throw new Error('ข้อเสนอนี้ไม่เป็นปัจจุบันแล้ว — โหลดหน้าใหม่');
+  var g = st.goal, round = Number(g['รอบ']);
+
+  if (act === 'dismiss') {
+    var why = rdText_(p.reason, 300, 'เหตุผล', false, true);
+    if (why.length < 3) throw new Error('ต้องระบุเหตุผลที่ไม่ดำเนินการตามข้อเสนอ (อย่างน้อย 3 ตัวอักษร)');
+    kzSetGoal_(g, { 'เลิกเสนอถึงเดือน': prop.month }, who);
+    engLogAdd_(pid, who, 'ปฏิเสธข้อเสนอ', 'ไม่ดำเนินการตามข้อเสนอ ' + KZ_KIND_TH[kind] + ' (เดือน ' + prop.month + ') เหตุผล: ' + why);
+    return { kz: kzBoard_(today)[pid] };
+  }
+
+  /* ลำดับการเขียน: ขั้นแรกคือ "ตรวจแล้วเขียนในล็อก" (kzFresh_ / รหัสรอบใหม่ซ้ำไม่ได้) — ขั้นหลังล้มได้แต่ต้องไม่ทำให้โปรเจคค้าง จึงจับ+ลงไทม์ไลน์ให้ผู้ใช้เห็น */
+  if (kind === 'close') {
+    kzSetGoal_(g, { 'ถึงเป้าเดือน': prop.month, 'ระยะ': 'ติดตามผล', 'นับตั้งแต่เดือน': prop.month }, who);
+    engLogAdd_(pid, who, 'ถึงเป้า', 'ถึงเป้ารอบ ' + round + ' (' + prop.reason + ') — ยืนยันปิดและเริ่มติดตามผลรายเดือน');
+    if (round === 1 && proj['สถานะ'] !== 'เสร็จ') {
+      try { engProjSetStatus_(u, pid, 'เสร็จ'); }
+      catch (e) { engLogAdd_(pid, who, 'ถึงเป้า', 'ตั้งสถานะโปรเจคเป็นเสร็จไม่สำเร็จ (' + e.message + ') — เปลี่ยนสถานะโปรเจคเป็น "เสร็จ" ด้วยตัวเอง'); }
+    }
+  } else if (kind === 'resume') {
+    kzSetGoal_(g, { 'ระยะ': 'ติดตามผล', 'นับตั้งแต่เดือน': prop.month, 'ถึงเป้าเดือน': g['ถึงเป้าเดือน'] || prop.month }, who);
+    engLogAdd_(pid, who, 'กลับสู่ติดตามผล', 'ทบทวนเสร็จ — ' + prop.reason + ' · กลับสู่ติดตามผลรอบ ' + round);
+  } else if (kind === 'raise') {
+    var target = kzNum_(p.target, 'เป้าใหม่'), old = Number(g['เป้า']);
+    if (g['ทิศทาง'] === 'ลด' ? target >= old : target <= old) throw new Error('เป้าใหม่ต้องเข้มกว่าเป้าเดิม (ต้อง' + (g['ทิศทาง'] === 'ลด' ? 'ต่ำกว่า ' : 'สูงกว่า ') + old + ')');
+    var nextKey = pid + '#' + (round + 1);
+    rdUpsert_(SHEET_ENGGOAL, ENGGOAL_HEAD, '', function (objs) {                       // รอบใหม่ก่อน (รอบที่มีอยู่แล้ว = มีคนยืนยันไปก่อน → ล้ม) ค่อยปิดรอบเก่า
+      var cur = objs.filter(function (o) { return String(o['รหัสรอบ']) === String(g['รหัสรอบ']); })[0];
+      if (!cur || objs.some(function (o) { return String(o['รหัสรอบ']) === nextKey; })) throw new Error('ข้อเสนอนี้ไม่เป็นปัจจุบันแล้ว — โหลดหน้าใหม่');
+      kzFresh_(cur, g);
+      return nextKey;
+    }, function () {
+      return ['', pid, round + 1, g['ตัวชี้วัด'], g['หน่วย'], g['ทิศทาง'], g['แหล่งค่า'], g['กลุ่มเครื่อง'], st.last ? Number(st.last['ค่า']) : g['เป้า'], target,
+              kzMonthAdd_(today.slice(0, 7), 1), '', 'กำลังปรับปรุง', '', '', who, new Date().toISOString()];
+    }, who, 'เป้า Kaizen', true);
+    engLogAdd_(pid, who, 'เป้าใหม่', 'รอบ ' + (round + 1) + ' · เป้า ' + old + ' → ' + target + (g['หน่วย'] ? ' ' + g['หน่วย'] : '') + ' (' + prop.reason + ')');
+    try { kzSetGoal_(g, { 'ระยะ': 'จบรอบ' }, who); }
+    catch (e) { engLogAdd_(pid, who, 'เป้าใหม่', 'ปิดรอบ ' + round + ' ในชีตไม่สำเร็จ (' + e.message + ') — ไม่กระทบรอบ ' + (round + 1) + ' ที่ใช้งานอยู่'); }
+  } else {
+    var mach = proj['เครื่องจักร'] || '';
+    if (mach) { try { assertKnownMachine_(mach); } catch (e) { mach = ''; } }          // เครื่องที่ถูกลบจากทะเบียนทีหลัง ต้องไม่ขวางการดึงกลับ
+    var name = 'ทบทวนวิธีปรับปรุง (รอบ ' + round + ')', owner = String(proj['ผู้รับผิดชอบ']), note = prop.reason;
+    if (engPeople_().indexOf(owner) < 0) { note += ' · เจ้าของโปรเจค ' + owner + ' ไม่ได้ใช้งานแล้ว — มอบให้ผู้ยืนยัน (' + who + ')'; owner = who; }
+    kzSetGoal_(g, { 'ระยะ': 'ทบทวน', 'นับตั้งแต่เดือน': kzMonthAdd_(st.last ? st.last['เดือน'] : prop.month, 1) }, who);
+    try {
+      engSaveTask_(u, { name: name, project: pid, type: proj['ประเภท'], owner: owner, machine: mach, priority: 'ด่วน', status: 'ยังไม่เริ่ม', start: today, note: note });
+      engLogAdd_(pid, who, 'ดึงกลับทบทวน', prop.reason + ' · สร้างงานย่อย "' + name + '"');
+    } catch (e) { engLogAdd_(pid, who, 'ดึงกลับทบทวน', prop.reason + ' · สร้างงานทบทวนไม่สำเร็จ (' + e.message + ') — สร้างงานทบทวนด้วยตัวเอง'); }
+  }
+  return { kz: kzBoard_(today)[pid] };
+}
+
 function notifyNewTicket_(t) {
   var url = ticketLink_();
   var to = cfg_('อีเมลช่าง', '');
@@ -5580,6 +9511,7 @@ function notifyNewTicket_(t) {
     '<b>อาการ:</b> ' + esc_(t.description) + '</p>' +
     (t.image_url ? '<p><a href="' + esc_(t.image_url) + '">ดูรูปที่แนบ</a></p>' : '') +
     (url ? '<p><a href="' + url + '">เปิดระบบแจ้งซ่อม</a></p>' : ''));
+  notifyNewTicketLine_(t);
 }
 
 function notifyWaitVerify_(ticketId) {
@@ -5656,7 +9588,7 @@ function nudgeAssignees() {
   }
 
   // อ่านชีตมาแล้วรอบหนึ่ง ส่งต่อให้เลยดีกว่าปล่อยให้ไปอ่านซ้ำอีกรอบ
-  var escMsg = escalateOverdue(allRows);
+  var escMsg = escalateOverdueRun_(allRows);
 
   var msg = 'เตือนช่าง ' + sent + ' คน · งานไม่มีผู้รับผิดชอบ ' + orphan.length + ' ใบ · ' + escMsg;
   Logger.log(msg);
@@ -5685,7 +9617,8 @@ function escalateRows_(rows, now, mult) {
 }
 
 /** ส่งอีเมลยกระดับให้หัวหน้า — รันเองจาก editor ก็ได้ ปกติถูกเรียกท้าย nudgeAssignees() */
-function escalateOverdue(rows) {
+function escalateOverdue() { ownerOnly_(); return escalateOverdueRun_(); }   // รันเองจาก editor — ไม่รับข้อมูลจากภายนอก
+function escalateOverdueRun_(rows) {
   var mult = Number(cfg_('เท่าของ SLA ก่อนแจ้งหัวหน้า', 2)) || 2;
   if (mult < 1) mult = 1;
   var list = escalateRows_(rows || rowsToObjects_(), Date.now(), mult);
@@ -5828,6 +9761,7 @@ function shiftInfo_(d) {
  *   - ช่างส่งเช็คกี่โมงจริงเมื่อเทียบกับเวลาเริ่มกะ — เป้า 30 นาทีควรเทียบกับของจริงก่อนใช้
  */
 function checkDataQuality() {
+  ownerOnly_();
   var DAYS = 60, now = new Date(), L = [];
   var from = dayKey_(new Date(now.getTime() - DAYS * 86400000)), to = dayKey_(now);
   var target = readyTargetMin_();
@@ -6256,7 +10190,7 @@ function readCheckRange_(fromKey, toKey) {
    คืน "จำนวนครั้ง" ไม่ใช่เปอร์เซ็นต์ เพราะตัวหาร (ควรตรวจกี่ครั้ง) ขึ้นกับตารางเวรที่ระบบไม่มี
    ฝั่งหน้าเว็บจะเอาไปเทียบกับ จำนวนเครื่อง × จำนวนวัน เองเป็นค่าประมาณ และบอกไว้ว่าเป็นค่าประมาณ */
 function apiCheckScore(token, fromKey, toKey) {
-  requireAuth_(token, 'LEAD');
+  requireAuth_(token, 'LEAD', true);
   var colBy     = String(cfg_('คอลัมน์ผู้ตรวจ', 'ผู้ตรวจ'));
   var colResult = String(cfg_('คอลัมน์ผลการตรวจ', 'ผลการตรวจ'));
   var colMach   = String(cfg_('คอลัมน์เครื่องจักร', 'เครื่องจักร'));
@@ -6293,7 +10227,7 @@ function apiCheckScore(token, fromKey, toKey) {
    การ์ดบอกได้แค่ "ตรวจแล้ว/ยังไม่ตรวจ/เจอผิดปกติ" ซึ่งไม่พอจะทำอะไรต่อ
    คนที่เห็นว่าเครื่องผิดปกติต้องรู้ว่า "ข้อไหน" ถึงจะตัดสินใจได้ว่าเปิดใบแจ้งซ่อมไหม */
 function apiCheckDetail(token, machine, dateStr) {
-  requireAuth_(token);
+  requireAuth_(token, undefined, true);
   var target = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? dateStr : dayKey_(new Date());
   var want = canonical_(machine);
 
@@ -6406,7 +10340,7 @@ function checkFormUrls_() {
 }
 
 function apiGetDailyCheck(token, dateStr) {
-  requireAuth_(token);
+  requireAuth_(token, undefined, true);
   var target = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? dateStr : dayKey_(new Date());
   var colMachine = String(cfg_('คอลัมน์เครื่องจักร', 'เครื่องจักร'));
   var colBy      = String(cfg_('คอลัมน์ผู้ตรวจ', 'ผู้ตรวจ'));
@@ -6432,12 +10366,12 @@ function apiGetDailyCheck(token, dateStr) {
     };
   });
 
-  var urls = checkFormUrls_();
+  var urls = checkFormUrls_(), links = machineLinks_();
   var list = machines_().map(function (m) {
     var d = done[m.name];
     return {
       name: m.name, code: m.code, group: m.group, location: m.location,
-      formUrl: urls[String(m.name).toLowerCase()] || '',
+      formUrl: ((links[String(m.name).toLowerCase()] || {}).check) || urls[String(m.name).toLowerCase()] || '',   // ลิงก์ที่ตั้งรายเครื่องมาก่อน · ไม่มีค่อยใช้ฟอร์มที่ผูกกับชีตคำตอบ
       checked: !!d, at: d ? d.at : '', by: d ? d.by : '',
       result: d ? d.result : '', abnormal: d ? d.abnormal : false,
       badCount: d ? d.badCount : 0, done: d ? d.done : 0, shift: d ? d.shift : ''
@@ -6449,7 +10383,8 @@ function apiGetDailyCheck(token, dateStr) {
     formUrl: String(cfg_('ลิงก์ฟอร์มเช็คชีต', '')),
     /* ฟอร์มยังไม่ได้ถามว่าใครเป็นคนตรวจ — ต้องบอกไว้ ไม่ใช่โชว์ช่องว่างเปล่า ๆ
        แล้วปล่อยให้คนเข้าใจว่าช่างลืมกรอก */
-    noWho: list.every(function (x) { return !x.by; }),
+    /* ดูเฉพาะเครื่องที่ตรวจแล้ว — วันที่ยังไม่มีใครตรวจ every() ของลิสต์ว่างเป็นจริงเสมอ จึงเตือนทั้งที่ฟอร์มมีช่องผู้ตรวจ */
+    noWho: list.some(function (x) { return x.checked; }) && list.every(function (x) { return !x.checked || !x.by; }),
     external: !!prop_(CHECK_PROP_ID),
     machines: list,
     total: list.length,
@@ -7055,8 +10990,8 @@ function apiPmReport(token, monthKey, ids) {
 
 var LEGACY_SHEET = 'ข้อมูลเก่า';
 
-function importLegacy()      { return importLegacy_(false); }
-function importLegacyApply() { return importLegacy_(true); }
+function importLegacy()      { ownerOnly_(); return importLegacy_(false); }
+function importLegacyApply() { ownerOnly_(); return importLegacy_(true); }
 
 /** ของเดิมเก็บ "เวลาซ่อมจบ" เป็นเวลานาฬิกาล้วน (15:30) ไม่มีวันที่
     เขียนลงไปตรง ๆ จะกลายเป็นปี 1899 แล้วสถิติเวลาซ่อมเพี้ยนทั้งระบบ

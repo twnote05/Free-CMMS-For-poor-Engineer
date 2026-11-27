@@ -11,9 +11,17 @@
 <meta name="theme-color" content="#04834a">
 <title>EngineerHub — YOUR COMPANY</title>
 
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+/* ฟอนต์เว็บ (Noto Sans Thai Looped — ฟอนต์ไทยแบบมีหัวของ Google) เดิมเป็น <link> ใน head = บล็อกการวาดหน้าจนกว่า Google Fonts จะตอบ (ทีวีช้ามาก)
+   ตอนนี้โหลดหลังหน้าขึ้นแล้ว และไม่โหลดเลยบนทีวี (?tv=1 / UA BRTTV ใช้ฟอนต์ระบบ) — ห้ามเขียน // ติดกันตรง ๆ ในสตริง (HtmlService ตัดทิ้งทั้งบรรทัด) */
+document.addEventListener("DOMContentLoaded", function () {
+  if (document.body.dataset.tv === "1" || /BRTTV/i.test(navigator.userAgent)) return;
+  var l = document.createElement("link");
+  l.rel = "stylesheet";
+  l.href = "https:\/\/fonts.googleapis.com/css2?family=Noto+Sans+Thai+Looped:wght@400;500;600;700&display=swap";
+  document.head.appendChild(l);
+});
+</script>
 <!-- เลิกใช้ bootstrap-icons แล้ว (CSS 83 KB + ฟอนต์อีกก้อน) ทั้งเว็บใช้แค่ 2 ไอคอนในกล่องเลี้ยงเบียร์ ที่เหลือเป็น SVG ฝังในหน้าอยู่แล้ว -->
 
 <!-- Tailwind เป็นไฟล์ CSS นิ่งที่สร้างไว้ล่วงหน้าแล้ว ไม่ใช่ตัวคอมไพล์ที่รันในเบราว์เซอร์
@@ -32,10 +40,10 @@
 <!-- prefillMachine มาจาก QR — server กรองให้ตรงทะเบียนแล้ว
      วางใน attribute ไม่ใช่ในแท็ก script เพราะ scriptlet แบบ escape เหมาะกับ attribute
      แต่ผิด context ถ้าอยู่ในสตริง JavaScript -->
-<body data-prefill-machine="<?= prefillMachine ?>" data-plant-url="<?= plantUrl ?>">
+<body data-prefill-machine="<?= prefillMachine ?>" data-plant-url="<?= plantUrl ?>" data-keep-days="<?= keepDays ?>" data-fest-on="<?= festOn ?>" data-fest-force="<?= festForce ?>" data-tv="<?= tvFlag ?>" data-tv-key="<?= tvKey ?>">
 
 <noscript>
-  <div style="padding:24px;font-family:Sarabun,sans-serif;text-align:center">
+  <div style="padding:24px;font-family:'Noto Sans Thai Looped',sans-serif;text-align:center">
     <h1 style="font-size:18px;font-weight:700">เบราว์เซอร์นี้ปิดการใช้งาน JavaScript</h1>
     <p style="color:#64748b">ระบบแจ้งซ่อมต้องใช้ JavaScript — กรุณาเปิดใช้งานแล้วโหลดหน้านี้ใหม่</p>
   </div>
@@ -50,6 +58,7 @@
       <!-- โลโก้: สลับ data URI นี้เป็นของบริษัทคุณได้เลย (หรือใส่ URL รูปก็ได้) -->
       <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='10' fill='%23334155'/%3E%3Cpath d='M31 14a7 7 0 0 0-9.9 8.4L14 29.5 18.5 34l7.1-7.1A7 7 0 0 0 34 17.1l-3.6 3.6-2.9-2.9L31 14z' fill='%23f8fafc'/%3E%3C/svg%3E"
            alt="logo">
+      <span id="festHat" class="fest-hat" aria-hidden="true" hidden></span>
     </div>
     <p class="font-bold text-white leading-tight"><?= systemName ?></p>
     <p class="text-[11px] text-slate-400">Maintenance System</p>
@@ -57,6 +66,9 @@
 
   <nav class="px-3 space-y-1">
     <p class="nav-head">งานประจำวัน</p>
+    <button type="button" class="tab-btn tv-nav" data-tab="tv">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span class="grow text-left">แดชบอร์ดทีวี</span>
+    </button>
     <button type="button" class="tab-btn" data-tab="list">
       <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6v3H9z"/><path d="M15 5h2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h2"/><path d="M9 12h6M9 16h4"/></svg><span class="grow text-left">ติดตามสถานะงาน</span>
       <span id="navCountOpen" class="nav-pill zero" title="งานที่ยังไม่ปิด">0</span>
@@ -69,6 +81,7 @@
     <button type="button" id="navPmBtn" class="tab-btn needs-login hidden" data-tab="pm">
       <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><path d="M8 14h2M14 14h2M8 17.5h2"/></svg><span class="grow text-left">แผน PM</span>
       <span id="navPmLate" class="nav-pill zero" style="background:#dc2626" title="เลยกำหนดแล้ว">0</span>
+      <span id="navPmPend" class="nav-pill zero" style="background:#ea580c" title="คำขอเลื่อนแผน PM ที่รอผู้จัดการอนุมัติ">0</span>
     </button>
 
     <button type="button" id="navMineBtn" class="tab-btn needs-login hidden" data-tab="mine">
@@ -81,12 +94,36 @@
       <span id="navCheck" class="nav-pill zero" style="background:#0369a1" title="เครื่องที่ยังไม่ตรวจวันนี้">0</span>
     </button>
 
+    <button type="button" class="tab-btn needs-login" data-tab="mtl">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18"/><circle cx="7" cy="12" r="2.2"/><circle cx="14" cy="12" r="2.2"/><path d="M7 9.8V5.5M14 14.2v4.3M19 12v-2.5"/></svg><span class="grow text-left">ไทม์ไลน์เครื่องจักร</span>
+    </button>
+
     <button type="button" class="tab-btn needs-login" data-tab="parts">
       <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v3.5M12 17v3.5M3.5 12H7M17 12h3.5M6 6l2.4 2.4M15.6 15.6L18 18M18 6l-2.4 2.4M8.4 15.6L6 18"/></svg><span class="grow text-left">ความรู้ช่าง</span>
     </button>
 
+    <button type="button" class="tab-btn hidden" id="navIso" data-tab="iso">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 8.2-8 9-4.8-.8-8-4.5-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span class="grow text-left">ติดตาม ISO</span>
+    </button>
+
+    <button type="button" class="tab-btn hidden" id="navRd" data-tab="rd">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6"/><path d="M10 3v6L5 19a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 19l-5-10V3"/><path d="M7.5 15h9"/></svg><span class="grow text-left">งาน R&amp;D</span>
+    </button>
+
+    <button type="button" class="tab-btn hidden" id="navEng" data-tab="eng">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h10M4 12h14M4 19h8"/><circle cx="18" cy="5" r="1.5"/><circle cx="21" cy="19" r="1.5"/></svg><span class="grow text-left">งานวิศวกร</span><span id="navEngCount" class="nav-pill zero" style="background:#6d28d9" title="Kaizen: โปรเจคที่ค้างวัดหรือรอยืนยัน">0</span>
+    </button>
+
+    <button type="button" class="tab-btn hidden" id="navAdmin" data-tab="admin">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="grow text-left">ตั้งค่าระบบ</span>
+    </button>
+
     <button type="button" class="tab-btn" data-tab="feedback">
       <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12.5c0 3.9-3.8 7-8.5 7-1 0-2-.1-2.9-.4L4 21l1.4-3.6A6.6 6.6 0 0 1 3.5 12.5c0-3.9 3.8-7 8.5-7s8.5 3.1 8.5 7z"/></svg><span class="grow text-left">แนะนำ / ติชม</span>
+    </button>
+
+    <button type="button" class="tab-btn" data-tab="guide">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M9 8h6M9 11.5h4"/></svg><span class="grow text-left">คู่มือการใช้งาน</span>
     </button>
 
     
@@ -143,6 +180,7 @@
     <div class="side-toggle">
       <button type="button" id="themeBtn" title="สลับโหมดสว่าง / มืด">🌙 มืด</button>
       <button type="button" id="langBtn" title="Switch language">EN</button>
+      <button type="button" id="festBtn" title="เปิด/ปิดธีมเทศกาลเฉพาะเครื่องนี้" hidden>🎨 ธีม</button>
     </div>
     <div id="flowStatus" class="flow-chip flow-off" role="status" aria-live="polite">—</div>
   </div>
@@ -153,6 +191,8 @@
 
 <!-- ══════════════════ CONTENT ══════════════════ -->
 <div class="flex-1 min-w-0 flex flex-col">
+
+  <nav id="tvTabs" class="tv-tabs" aria-label="เมนูทีวี"></nav>
 
   <header class="app-header">
     <button type="button" id="burger" class="md:hidden text-2xl leading-none px-1 text-slate-600"
@@ -178,15 +218,23 @@
         <div id="bellList"></div>
       </div>
     </div>
+    <button type="button" id="guideHelp" class="bell-btn shrink-0" aria-label="คู่มือการใช้งานของหน้านี้" title="คู่มือของหน้านี้"><span aria-hidden="true" style="font-weight:700;font-size:1.05rem;line-height:1">?</span></button>
     <button type="button" data-tab="create"
             class="hidden sm:flex items-center gap-1.5 bg-[#04834a] hover:bg-[#046b36] text-white text-sm font-semibold px-4 py-2 rounded-lg shadow-sm shadow-[#04834a]/30 transition">
       ＋ แจ้งซ่อม
     </button>
   </header>
 
+  <div id="festBar" class="fest-bar" role="status" hidden><span id="festTxt" class="fest-txt"></span><button type="button" id="festX" class="fest-x" aria-label="ปิดแถบอวยพร">×</button></div>
+
   <main class="p-4 md:p-6 grow">
 
   <!-- ────────── ติดตามสถานะงาน (หน้าหลัก) ────────── -->
+  <!-- แดชบอร์ดทีวี (โผล่เฉพาะโหมดทีวี ?tv=1) — อ่านอย่างเดียว วาดจาก apiGetTickets ชุดเดียวกับหน้ารายการ -->
+  <section id="tab-tv" class="tab-panel hidden space-y-4">
+    <div id="tvBoard"></div>
+  </section>
+
   <section id="tab-list" class="tab-panel space-y-4">
 
     <div id="miniStats" class="grid grid-cols-2 lg:grid-cols-5 gap-3"></div>
@@ -240,7 +288,9 @@
         <select id="bulkStatus" class="inp !w-auto" aria-label="เปลี่ยนสถานะเป็น"></select>
         <select id="bulkAssign" class="inp !w-auto" aria-label="มอบหมายให้"></select>
         <select id="bulkPri" class="inp !w-auto" aria-label="เปลี่ยนความสำคัญ"></select>
+        <input id="bulkDueWhy" class="inp !w-auto" maxlength="200" autocomplete="off" placeholder="เหตุผลที่เปลี่ยนกำหนดเสร็จ (ต้องกรอกเมื่อเปลี่ยนความสำคัญ)" aria-label="เหตุผลที่เปลี่ยนกำหนดเสร็จ">
         <button type="button" id="bulkApply" class="btn" style="background:var(--brand)">ใช้กับที่เลือก</button>
+        <button type="button" id="bulkImg" class="chip" title="บันทึกใบที่เลือกเป็นรูป JPG ขนาดสไลด์ 16:9 (ไม่มีค่าใช้จ่าย/ชื่อผู้แจ้ง)">🖼 บันทึกเป็นรูป (สไลด์)</button>
         <button type="button" id="bulkClear" class="chip">ล้างการเลือก</button>
       </div>
 
@@ -326,36 +376,61 @@
   <!-- ────────── แผน PM ────────── -->
   <section id="tab-pm" class="tab-panel hidden space-y-4">
 
-    <div class="panel p-4">
-      <div class="flex flex-wrap items-center gap-2">
-        <button type="button" id="pmPrev" class="btn" style="background:#64748b" aria-label="เดือนก่อน">‹</button>
-        <div class="text-center min-w-[9rem]">
-          <div id="pmMonthLabel" class="font-bold text-lg leading-tight">—</div>
-          <div id="pmMonthSub" class="text-xs text-slate-500">&nbsp;</div>
-        </div>
-        <button type="button" id="pmNext" class="btn" style="background:#64748b" aria-label="เดือนถัดไป">›</button>
-        <button type="button" id="pmToday" class="btn" style="background:#0369a1">วันนี้</button>
+    <!-- สองมุมมองของแผน PM: ปฏิทินเลื่อนได้ตามหน้างาน · แผนแม่บทคือวันที่ตั้งไว้ต้นปีที่ออดิทขอดู -->
+    <div class="panel p-3 flex flex-wrap items-center gap-2">
+      <div class="pm-viewbar" role="group" aria-label="มุมมองแผน PM">
+        <button type="button" id="pmViewCal" class="chip active" data-pmview="cal" aria-pressed="true">ปฏิทินหน้างาน</button>
+        <button type="button" id="pmViewMaster" class="chip" data-pmview="master" aria-pressed="false">แผนแม่บทประจำปี</button>
+      </div>
+      <span class="text-xs text-slate-500">ปฏิทินเลื่อนได้ตามหน้างาน · แผนแม่บทคือวันที่ตั้งไว้ต้นปี ไม่เปลี่ยน ใช้ตอนออดิท</span>
+    </div>
 
-        <select id="pmKindFilter" aria-label="กรองตามประเภทงาน" class="inp !w-auto ml-auto">
-          <option value="">ทุกประเภทงาน</option>
-        </select>
-        <select id="pmMachineFilter" aria-label="กรองตามเครื่องจักร" class="inp !w-auto">
-          <option value="">ทุกเครื่องจักร</option>
-        </select>
-        <!-- รายการที่ยกเลิกไปแล้วไม่ควรรกปฏิทิน แต่ต้องมีทางเรียกกลับมาดูเวลากดพลาด -->
-        <label class="flex items-center gap-2 text-sm text-slate-500 cursor-pointer">
-          <input id="pmShowSkip" type="checkbox" class="w-4 h-4 accent-[#04834a]"> แสดงที่ยกเลิก
-        </label>
-        <button type="button" id="pmPlanBtn" class="btn hidden" style="background:#7c3aed">แก้แผน PM</button>
-        <button type="button" id="pmSheetBtn" class="btn" style="background:#475569"
-                title="พิมพ์ใบงาน PM ของทุกรายการที่แสดงอยู่ตอนนี้ รวมเป็นไฟล์เดียว">ใบงานทั้งเดือน</button>
-        <button type="button" id="pmBuildBtn" class="btn hidden" style="background:var(--brand)">ออกตารางล่วงหน้า</button>
-        <button type="button" id="pmLineBtn" class="btn" style="background:#06c755"
-                title="สรุปงาน PM ของเดือนนี้เป็นข้อความ ก๊อปไปวางในไลน์ได้เลย">สรุปส่งไลน์</button>
-        <button type="button" id="pmReportBtn" class="btn hidden" style="background:#0f766e"
-                title="รายงานสรุปงาน PM รายเดือนสำหรับส่งผู้จัดการ">รายงานสรุป PM</button>
+    <div id="pmCalView" class="space-y-4">
+    <div class="panel p-4">
+      <div id="scopeBarPm" class="scope-bar" role="group" aria-label="ขอบเขตงาน" style="margin-bottom:.75rem"></div>
+      <div class="pm-bar">
+        <div class="pm-grp" role="group" aria-label="เลื่อนเดือน">
+          <button type="button" id="pmPrev" class="btn btn-sec btn-ico" aria-label="เดือนก่อน">‹</button>
+          <div class="text-center min-w-[8.5rem]">
+            <div id="pmMonthLabel" class="font-bold text-lg leading-tight">—</div>
+            <div id="pmMonthSub" class="text-xs text-slate-500">&nbsp;</div>
+          </div>
+          <button type="button" id="pmNext" class="btn btn-sec btn-ico" aria-label="เดือนถัดไป">›</button>
+          <button type="button" id="pmToday" class="btn btn-sec">วันนี้</button>
+        </div>
+        <div class="pm-grp ml-auto" role="group" aria-label="ตัวกรอง">
+          <select id="pmKindFilter" aria-label="กรองตามประเภทงาน" class="inp !w-auto">
+            <option value="">ทุกประเภทงาน</option>
+          </select>
+          <select id="pmMachineFilter" aria-label="กรองตามเครื่องจักร" class="inp !w-auto">
+            <option value="">ทุกเครื่องจักร</option>
+          </select>
+          <!-- รายการที่ยกเลิกไปแล้วไม่ควรรกปฏิทิน แต่ต้องมีทางเรียกกลับมาดูเวลากดพลาด -->
+          <label class="flex items-center gap-2 text-sm text-slate-500 cursor-pointer">
+            <input id="pmShowSkip" type="checkbox" class="accent-[#04834a]"> แสดงที่ยกเลิก
+          </label>
+        </div>
+      </div>
+      <div class="pm-bar pm-acts">
+        <div class="pm-grp" role="group" aria-label="จัดการแผน">
+          <button type="button" id="pmPlanBtn" class="btn hidden">แก้แผน PM</button>
+          <button type="button" id="pmBuildBtn" class="btn btn-sec hidden">ออกตารางล่วงหน้า</button>
+          <button type="button" id="pmTidyBtn" class="btn btn-sec btn-warn hidden"
+                  title="ลบครั้งที่ซ้อนวันกัน (เช่น แผนรายสัปดาห์ที่ออกติดกันทีละวัน) เฉพาะที่ยังไม่ทำและยังไม่มีใบแจ้งซ่อม">ล้างงานซ้อนวัน</button>
+        </div>
+        <div class="pm-grp" role="group" aria-label="ส่งออกและพิมพ์">
+          <button type="button" id="pmSheetBtn" class="btn btn-sec"
+                  title="พิมพ์ใบงาน PM ของทุกรายการที่แสดงอยู่ตอนนี้ รวมเป็นไฟล์เดียว">ใบงานทั้งเดือน</button>
+          <button type="button" id="pmLineBtn" class="btn btn-sec"
+                  title="สรุปงาน PM ของเดือนนี้เป็นข้อความ ก๊อปไปวางในไลน์ได้เลย">สรุปส่งไลน์</button>
+          <button type="button" id="pmReportBtn" class="btn btn-sec hidden"
+                  title="รายงานสรุปงาน PM รายเดือนสำหรับส่งผู้จัดการ">รายงานสรุป PM</button>
+        </div>
       </div>
     </div>
+
+    <!-- คำขอเลื่อนที่รอผู้จัดการอนุมัติ — ขึ้นเฉพาะคนที่อนุมัติได้ และเมื่อมีคำขอค้างอยู่ -->
+    <div id="pmPendingBar" class="panel p-4 hidden"></div>
 
     <!-- 6 ใบ — 3 คอลัมน์ลงตัวสองแถวพอดี ถ้าใช้ 5 จะเหลือใบเดียวโดดอยู่แถวล่าง -->
     <div id="pmStats" class="grid grid-cols-2 lg:grid-cols-3 gap-3"></div>
@@ -390,7 +465,208 @@
         </table>
       </div>
     </div>
+    </div>
+
+    <!-- ── แผนแม่บทประจำปี (สำหรับออดิท): วันที่ตั้งไว้ต้นปี เทียบกับที่เกิดขึ้นจริงรายครั้ง ── -->
+    <div id="pmMasterView" class="hidden space-y-4">
+      <div class="panel p-4 space-y-3">
+        <div class="pm-bar">
+          <div class="pm-grp" role="group" aria-label="เลื่อนปี">
+          <button type="button" id="pmMPrev" class="btn btn-sec btn-ico" aria-label="ปีก่อน">‹</button>
+          <div class="text-center min-w-[11rem]">
+            <div id="pmMYear" class="font-bold text-lg leading-tight">—</div>
+            <div id="pmMLock" class="text-xs text-slate-500">&nbsp;</div>
+          </div>
+          <button type="button" id="pmMNext" class="btn btn-sec btn-ico" aria-label="ปีถัดไป">›</button>
+          </div>
+          <div id="pmMModes" class="pm-viewbar" role="group" aria-label="รูปแบบการแสดงแผนแม่บท">
+            <button type="button" id="pmMModeTable" class="chip active" aria-pressed="true">ตารางเทียบจริง</button>
+            <button type="button" id="pmMModeForm" class="chip" aria-pressed="false">ฟอร์ม FM-MT-02</button>
+          </div>
+          <div class="pm-grp ml-auto" role="group" aria-label="ตัวกรอง">
+          <select id="pmMMachine" aria-label="กรองตามเครื่องจักร" class="inp !w-auto">
+            <option value="">ทุกเครื่องจักร</option>
+          </select>
+          <select id="pmMFilter" aria-label="กรองตามสถานะ" class="inp !w-auto">
+            <option value="">ทุกครั้ง</option>
+            <option value="moved">เลื่อนจากแผนแม่บท</option>
+            <option value="done">ทำแล้ว</option>
+            <option value="late">ทำช้ากว่าแผนแม่บท</option>
+            <option value="open">ยังไม่ทำ</option>
+            <option value="skip">ยกเลิก</option>
+          </select>
+          </div>
+        </div>
+        <div class="pm-bar pm-acts">
+          <div class="pm-grp" role="group" aria-label="จัดการแผนแม่บท">
+          <button type="button" id="pmMBuildBtn" class="btn btn-sec hidden"
+                  title="ดึงงานและรอบ (วัน) จากชีตแผน PM มาเป็นหัวข้อ+ความถี่ในร่างด้านล่าง แล้วแก้ เพิ่ม ลบ ได้ก่อนกดตรวจและส่งเข้าปฏิทิน">สร้างร่างจากชีตแผน PM</button>
+          <button type="button" id="pmMImportBtn" class="btn btn-sec hidden"
+                  title="วางข้อมูลจากฟอร์ม FM-MT-02 ที่ใช้อยู่ ให้ระบบสร้างแผนแม่บทตามนั้น">นำเข้าจากฟอร์ม FM-MT-02</button>
+          </div>
+          <div class="pm-grp" role="group" aria-label="พิมพ์และคัดลอก">
+          <button type="button" id="pmMPrintBtn" class="btn hidden"
+                  title="พิมพ์ฟอร์ม FM-MT-02 ของปีนี้ (A4 แนวนอน) หรือเลือก บันทึกเป็น PDF">พิมพ์ฟอร์ม</button>
+          <button type="button" id="pmMCopyBtn" class="btn btn-sec"
+                  title="คัดลอกตารางที่เห็นอยู่ไปวางใน Excel">คัดลอกตาราง</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="pmMEmpty" class="panel p-4 hidden"></div>
+
+      <!-- ตั้งแผนแม่บทประจำปีในระบบ: เครื่องจักร → หัวข้อใหญ่ → ความถี่ + สัปดาห์เริ่ม → ส่งเข้าปฏิทิน -->
+      <div id="mpPanel" class="panel p-4 hidden space-y-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="panel-title !mb-0">วางแผนแม่บท</h3>
+          <select id="mpMachine" class="inp !w-auto" aria-label="เลือกเครื่องจักร"></select>
+          <span id="mpSummary" class="text-xs text-slate-500"></span>
+          <button type="button" id="mpSeedBtn" class="btn btn-sec hidden">ใช้แผนปีที่แล้วเป็นตั้งต้น</button>
+          <button type="button" id="mpCopyBtn" class="btn btn-sec" disabled>คัดลอกไปเครื่องอื่น</button>
+          <button type="button" id="mpPublishBtn" class="btn ml-auto" disabled>ตรวจและส่งเข้าปฏิทิน</button>
+        </div>
+        <p class="text-xs text-slate-500">เลือกเครื่องจักร แล้วเพิ่ม “หัวข้อใหญ่” (ไม่ต้องลงรายละเอียด) กำหนดความถี่และสัปดาห์ที่เริ่ม
+          แถบ 48 ช่องใต้หัวข้อคือสัปดาห์ที่จะลงปฏิทิน (สีเดียวกับฟอร์ม FM-MT-02) · แก้ได้จนกว่าผู้จัดการจะส่งเข้าปฏิทินและล็อก</p>
+        <div id="mpRows" class="space-y-2"></div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="mpAdd" class="btn btn-sec" disabled>+ เพิ่มหัวข้อ</button>
+          <button type="button" id="mpSave" class="btn" disabled>บันทึกเครื่องนี้</button>
+        </div>
+        <p id="mpMsg" class="text-sm text-red-600"></p>
+      </div>
+      <div id="pmMStats" class="grid grid-cols-2 lg:grid-cols-3 gap-3"></div>
+
+      <div id="pmMTablePanel" class="panel p-4">
+        <h3 class="panel-title">แผนแม่บทเทียบกับที่ทำจริง</h3>
+        <div class="overflow-x-auto -mx-4 px-4">
+          <table class="w-full text-sm as-cards">
+            <thead>
+              <tr>
+                <th class="th">วันตามแผนแม่บท</th>
+                <th class="th">เครื่องจักร</th>
+                <th class="th">งาน PM</th>
+                <th class="th">ความถี่</th>
+                <th class="th num">ชม.</th>
+                <th class="th">วันปัจจุบัน</th>
+                <th class="th">เลื่อน</th>
+                <th class="th">สถานะ</th>
+                <th class="th">วันที่ทำจริง</th>
+                <th class="th">เหตุผลที่เลื่อน / ยกเลิก</th>
+              </tr>
+            </thead>
+            <tbody id="pmMBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="pmFormPanel" class="panel p-4 hidden">
+        <div id="pmFormSheet" class="overflow-x-auto"></div>
+      </div>
+
+      <div id="pmMExtraPanel" class="panel p-4 hidden">
+        <h3 class="panel-title">งานนอกแผนแม่บท</h3>
+        <p class="text-xs text-slate-500 mb-2">เพิ่มเข้าปฏิทินหลังล็อกปีนี้ — แยกให้เห็นว่าไม่ได้อยู่ในแผนที่ตั้งไว้ต้นปี</p>
+        <div class="overflow-x-auto -mx-4 px-4">
+          <table class="w-full text-sm as-cards">
+            <thead>
+              <tr>
+                <th class="th">วันที่วางแผน</th>
+                <th class="th">เครื่องจักร</th>
+                <th class="th">งาน PM</th>
+                <th class="th num">ชม.</th>
+                <th class="th">สถานะ</th>
+              </tr>
+            </thead>
+            <tbody id="pmMExtra"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </section>
+
+  <!-- ────────── ยืนยันสร้าง/ล็อกแผนแม่บท ────────── -->
+  <div id="pmMBuildModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-md p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 id="pmMBuildTitle" class="font-bold">สร้างแผนแม่บท</h3>
+        <button type="button" id="pmMBuildClose" class="text-2xl leading-none text-slate-400" aria-label="ปิด">×</button>
+      </div>
+      <div id="pmMBuildBody" class="text-sm text-slate-600 space-y-2"></div>
+      <p id="pmMBuildMsg" class="text-sm text-red-600"></p>
+      <button type="button" id="pmMBuildGo" class="btn w-full hidden" style="background:var(--brand)">ล็อกแผนแม่บท</button>
+    </div>
+  </div>
+
+  <!-- ────────── คัดลอกหัวข้อไปเครื่องอื่น (ร่างแผนแม่บท) ────────── -->
+  <div id="mpCopyModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-lg p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold">คัดลอกหัวข้อไปเครื่องอื่น</h3>
+        <button type="button" id="mpCopyClose" class="text-2xl leading-none text-slate-400" aria-label="ปิด">×</button>
+      </div>
+      <p class="text-[11px] text-slate-400">คัดลอกหัวข้อ ความถี่ สัปดาห์เริ่ม ชั่วโมง ผู้รับผิดชอบ ของเครื่องที่เลือกอยู่ — เครื่องปลายทางที่มีหัวข้ออยู่แล้วจะถูกทับ (ขึ้นว่า “มี”)</p>
+      <input id="mpCopyFilter" class="inp" placeholder="พิมพ์ค้นหาชื่อเครื่อง" autocomplete="off">
+      <div id="mpCopyTargets" class="flex flex-wrap gap-2 max-h-56 overflow-y-auto"></div>
+      <p id="mpCopyMsg" class="text-sm text-red-600"></p>
+      <button type="button" id="mpCopyGo" class="btn w-full" style="background:#7c3aed">คัดลอก</button>
+    </div>
+  </div>
+
+  <!-- ────────── นำเข้าแผนแม่บทจากฟอร์ม FM-MT-02 ────────── -->
+  <div id="pmMImportModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-3xl p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold">นำเข้าแผนแม่บทจากฟอร์ม FM-MT-02</h3>
+        <button type="button" id="pmMImportClose" class="text-2xl leading-none text-slate-400" aria-label="ปิด">×</button>
+      </div>
+      <p class="text-[11px] text-slate-400">วางข้อความที่แปลงจากฟอร์มแล้ว หนึ่งบรรทัด = หนึ่งงาน หนึ่งความถี่ คอลัมน์คั่นด้วย Tab:
+        เครื่องจักร · งาน PM · ความถี่ (1 สัปดาห์ / 2 สัปดาห์ / 1 เดือน / 3 เดือน / 6 เดือน / 1 ปี) · สัปดาห์ที่ 1-48 คั่นด้วยจุลภาค
+        (1 เดือน = 4 สัปดาห์ W1-W4)</p>
+      <textarea id="pmMImportText" rows="5" class="inp" style="font-family:inherit"></textarea>
+      <div id="pmMImportMap" class="overflow-x-auto"></div>
+      <div id="pmMImportRes" class="text-sm space-y-1"></div>
+      <p id="pmMImportMsg" class="text-sm text-red-600"></p>
+      <div class="flex gap-2">
+        <button type="button" id="pmMImportCheck" class="btn grow" style="background:#475569" disabled>ตรวจและดูตัวอย่าง</button>
+        <button type="button" id="pmMImportGo" class="btn grow hidden" style="background:var(--brand)">นำเข้าและล็อก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ────────── เพิ่มแผน PM หลายรายการ ────────── -->
+  <div id="pmBulkModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold">เพิ่มแผน PM หลายรายการ</h3>
+        <button type="button" id="pbClose" class="text-2xl leading-none text-slate-400" aria-label="ปิด">×</button>
+      </div>
+
+      <div class="border border-slate-100 rounded-xl p-3 space-y-2">
+        <h4 class="font-bold text-sm">1) คัดลอกชุดงานจากเครื่องอื่น</h4>
+        <p class="text-[11px] text-slate-400">เหมาะกับเครื่องรุ่นเดียวกัน — คัดลอกรอบ ชั่วโมง ผู้รับผิดชอบ และหัวข้อตรวจ
+          ไม่คัดลอก "ทำครั้งล่าสุด" · งานที่เครื่องปลายทางมีอยู่แล้วจะไม่ถูกทับ</p>
+        <div><label class="lbl" for="pbFrom">คัดลอกจากเครื่อง</label>
+          <select id="pbFrom" class="inp"></select></div>
+        <div><label class="lbl" for="pbFilter">ไปยังเครื่อง (ติ๊กได้หลายเครื่อง)</label>
+          <input id="pbFilter" class="inp" placeholder="พิมพ์ค้นหาชื่อเครื่อง" autocomplete="off"></div>
+        <div id="pbTargets" class="flex flex-wrap gap-2 max-h-40 overflow-y-auto"></div>
+        <p id="pbCopyInfo" class="text-xs text-slate-500"></p>
+        <button type="button" id="pbCopyGo" class="btn w-full" style="background:#7c3aed">คัดลอกชุดงาน</button>
+      </div>
+
+      <div class="border border-slate-100 rounded-xl p-3 space-y-2">
+        <h4 class="font-bold text-sm">2) วางจาก Excel</h4>
+        <p class="text-[11px] text-slate-400">หนึ่งบรรทัด = หนึ่งงาน เรียงคอลัมน์: เครื่องจักร · งาน PM · รอบ (วัน) · ชั่วโมง · ผู้รับผิดชอบ · ประเภทงาน
+          (คัดลอกจาก Excel มาวางได้เลย หรือคั่นด้วยเครื่องหมาย | ก็ได้) — เครื่อง + งานที่ซ้ำกับของเดิม = แก้ของเดิม</p>
+        <textarea id="pbPaste" rows="6" class="inp" style="font-family:inherit"
+          placeholder="Extrusion 3 - 110 | ตรวจระดับน้ำมันเกียร์ | 90 | 4 | ช่างชล&#10;Extrusion 3 - 110 | อัดจาระบีแบริ่ง | 30 | 1"></textarea>
+        <div id="pbPreview" class="text-xs overflow-x-auto"></div>
+        <button type="button" id="pbPasteGo" class="btn w-full" style="background:var(--brand)" disabled>บันทึกแถวที่ถูกต้อง</button>
+      </div>
+
+      <p id="pbMsg" class="text-sm text-red-600"></p>
+    </div>
+  </div>
 
   <!-- ────────── หน้าต่างจัดการรายการ PM ────────── -->
   <div id="pmItemModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
@@ -435,15 +711,35 @@
         <button type="button" id="pmMakeTicket" class="btn w-full" style="background:#0369a1">เปิดใบแจ้งซ่อมจากงานนี้</button>
       </div>
 
-      <div class="border-t border-slate-100 pt-3 space-y-3">
+      <div id="pmMoveBox" class="border-t border-slate-100 pt-3 space-y-3">
         <h4 class="font-bold text-sm">เลื่อนแผน + ออกรายการชดเชย</h4>
-        <p class="text-[11px] text-slate-400">รายการเดิมจะถูกปิดเป็น "เลื่อน" และออกรายการใหม่ในวันที่เลือก
+        <p id="pmMoveHint" class="text-[11px] text-slate-400">รายการเดิมจะถูกปิดเป็น "เลื่อน" และออกรายการใหม่ในวันที่เลือก
           ประวัติการเลื่อนเก็บไว้ทั้งคู่ จะได้ตอบผู้จัดการได้ว่าเลื่อนกี่ครั้งเพราะอะไร</p>
         <div><label class="lbl" for="pmMoveDate">วันที่ใหม่</label>
           <input id="pmMoveDate" type="date" class="inp"></div>
         <div><label class="lbl" for="pmMoveReason">เหตุผลที่เลื่อน <b class="req">*</b></label>
-          <input id="pmMoveReason" class="inp" placeholder="เช่น สายการผลิตไม่หยุด / รออะไหล่"></div>
+          <input id="pmMoveReason" class="inp" maxlength="300" placeholder="เช่น สายการผลิตไม่หยุด / รออะไหล่"></div>
         <button type="button" id="pmMoveBtn" class="btn w-full" style="background:#f97316">เลื่อนแผน</button>
+      </div>
+
+      <!-- คำขอเลื่อนที่รอผู้จัดการ (ADMIN) อนุมัติ — ขึ้นเฉพาะคนที่อนุมัติได้ -->
+      <div id="pmApproveBox" class="border-t border-slate-100 pt-3 space-y-3" hidden>
+        <h4 class="font-bold text-sm">คำขอเลื่อน — รออนุมัติ</h4>
+        <p id="pmApproveInfo" class="text-[11px] text-slate-500"></p>
+        <button type="button" id="pmApproveBtn" class="btn w-full" style="background:#04834a">อนุมัติให้เลื่อน</button>
+        <div><label class="lbl" for="pmRejectReason">เหตุผลที่ไม่อนุมัติ <b class="req">*</b> (ใส่เมื่อจะตีกลับ)</label>
+          <input id="pmRejectReason" class="inp" maxlength="200" placeholder="เช่น ให้รออะไหล่แล้วทำรวมรอบหน้า"></div>
+        <button type="button" id="pmRejectBtn" class="btn w-full" style="background:#b91c1c">ตีกลับ (ไม่ให้เลื่อน)</button>
+      </div>
+
+      <div id="pmCancelBox" class="border-t border-slate-100 pt-3 space-y-3" hidden>
+        <h4 class="font-bold text-sm">ยกเลิกแผนนี้</h4>
+        <p class="text-[11px] text-slate-400">ใช้เมื่อแผนนี้ไม่ต้องทำแล้ว เช่น เครื่องเลิกใช้ หรือรวมไปทำกับงานอื่น รายการจะหายจากปฏิทินและไม่นับใน PM Compliance แต่เปิดดูได้ที่ "แสดงที่ยกเลิก" พร้อมเหตุผลและคนที่กด</p>
+        <div><label class="lbl" for="pmCancelName">ชื่อผู้ยกเลิก <b class="req">*</b></label>
+          <input id="pmCancelName" class="inp" maxlength="60" list="teamList" autocomplete="off"></div>
+        <div><label class="lbl" for="pmCancelReason">เหตุผลที่ยกเลิก <b class="req">*</b></label>
+          <input id="pmCancelReason" class="inp" maxlength="200" placeholder="เช่น เครื่องเลิกใช้ / ย้ายไปรวมกับแผนรายเดือน"></div>
+        <button type="button" id="pmCancelBtn" class="btn w-full" style="background:#b91c1c">ยกเลิกแผนนี้</button>
       </div>
     </div>
   </div>
@@ -460,6 +756,7 @@
       </div>
       <p class="text-xs text-slate-500">เครื่องจักร + ชื่องาน ที่ซ้ำกับของเดิม = แก้ของเดิม ไม่ใช่เพิ่มแถวใหม่
         · แก้แล้วกด "ออกตารางล่วงหน้า" เพื่อให้ปฏิทินอัปเดต</p>
+      <button type="button" id="ppBulkBtn" class="chip" style="background:#ede9fe;color:#5b21b6;font-weight:700">+ เพิ่มหลายรายการ (คัดลอกจากเครื่องอื่น / วางจาก Excel)</button>
       <div><label class="lbl" for="ppPick">เลือกแผนเดิมมาแก้</label>
         <select id="ppPick" class="inp"><option value="">— เพิ่มแผนใหม่ —</option></select>
         <!-- ปุ่มลบขึ้นเฉพาะตอนเลือกแผนเดิม "เพิ่มแผนใหม่" ไม่มีอะไรให้ลบ -->
@@ -558,6 +855,11 @@
     </button>
   </section>
 
+  <!-- หัวข้อย่อยของเมนู งานเครื่องจักร (สมุดเครื่อง · เช็คชีต · พารามิเตอร์) — โชว์เฉพาะสามหน้านี้ -->
+  <div id="machSubTabs" class="subtabs" role="tablist" hidden></div>
+  <!-- แท็บขอบเขตงาน หลัก/รอง/Utility/Facility — ใช้ร่วมกันทั้งสามหน้า (สมุดเครื่อง · เช็คชีต · พารามิเตอร์) แผน PM มีแถบของตัวเองด้านล่าง -->
+  <div id="scopeBar" class="scope-bar" role="group" aria-label="ขอบเขตงาน" hidden></div>
+
   <!-- ────────── พารามิเตอร์เครื่องจักร ────────── -->
   <section id="tab-param" class="tab-panel hidden space-y-4">
 
@@ -573,6 +875,16 @@
         <p id="paramStation" class="text-sm font-semibold mt-2" style="color:var(--brand)" hidden></p>
         <label id="paramMineWrap" class="mine-only mt-2" hidden>
           <input type="checkbox" id="paramMineOnly"><span>เฉพาะเครื่องที่ฉันดูแล</span></label>
+      </div>
+
+      <!-- รับรองรอบล่าสุดของหลายเครื่องทีเดียว + หมายเหตุเดียว — โผล่เฉพาะคนที่รับรองได้และมีเครื่องที่รอรับรอง (เซิร์ฟเวอร์ตรวจสิทธิ์ซ้ำ) -->
+      <div id="paramBulk" class="panel p-4 pc-bulk" hidden>
+        <label class="pc-all"><input type="checkbox" id="pcPickAll" aria-label="เลือกทุกเครื่องที่รอรับรอง"></label>
+        <span id="pcBulkCount" class="text-sm font-semibold"></span>
+        <span class="pd-signer">ผู้รับรอง:<b id="pcBulkMe"></b></span>
+        <input id="pcBulkNote" class="inp" type="text" maxlength="300" autocomplete="off" placeholder="หมายเหตุ (ถ้ามี) — ใช้กับทุกเครื่องที่เลือก">
+        <button type="button" id="pcBulkOk" class="btn" disabled>✅ รับรองรอบล่าสุดของเครื่องที่เลือก</button>
+        <p id="pcBulkMsg" class="text-sm w-full" role="status"></p>
       </div>
 
       <div id="paramAlert" class="hidden param-alert"></div>
@@ -636,15 +948,29 @@
       </div>
 
       <div class="panel p-4">
-        <h3 class="panel-title">ประวัติการบันทึก 7 รอบล่าสุด</h3>
+        <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
+          <h3 id="pdHistTitle" class="panel-title mb-0">ประวัติการบันทึก 7 รอบล่าสุด</h3>
+          <select id="pdHistN" class="inp !w-auto" aria-label="จำนวนรอบที่แสดง">
+            <option value="7">7 รอบ</option><option value="15">15 รอบ</option><option value="30">30 รอบ</option><option value="50">50 รอบ</option>
+          </select>
+        </div>
         <div class="overflow-x-auto -mx-4 px-4">
-          <table class="w-full text-sm">
+          <table class="w-full text-sm" id="pdHistTbl">
             <thead><tr>
+              <th class="th pd-selcol"><input type="checkbox" id="pdPickAll" aria-label="เลือกทุกรอบที่รอรับรอง"></th>
               <th class="th">วันที่</th><th class="th">รอบ</th><th class="th">ผู้บันทึก</th>
               <th class="th">สถานะเครื่อง</th><th class="th">ผลตรวจ</th><th class="th">หัวหน้าตรวจสอบ</th>
             </tr></thead>
             <tbody id="pdHist"></tbody>
           </table>
+        </div>
+        <!-- รับรองหลายรอบทีเดียว + หมายเหตุเดียว — โผล่เฉพาะคนที่รับรองได้และมีรอบที่รอรับรอง (เซิร์ฟเวอร์ตรวจสิทธิ์ซ้ำ) -->
+        <div id="pdBulk" class="pd-bulk" hidden>
+          <span id="pdBulkCount" class="text-sm font-semibold"></span>
+          <span class="pd-signer">ผู้รับรอง:<b id="pdBulkMe"></b></span>
+          <input id="pdBulkNote" class="inp" type="text" maxlength="300" autocomplete="off" placeholder="หมายเหตุ (ถ้ามี) — ใช้กับทุกรอบที่เลือก">
+          <button type="button" id="pdBulkOk" class="btn" disabled>✅ รับรองรอบที่เลือก</button>
+          <p id="pdBulkMsg" class="text-sm w-full" role="status"></p>
         </div>
       </div>
     </div>
@@ -693,6 +1019,7 @@
             <option value="">ทั้งหมด</option>
             <option value="หยุดเสีย">🔴 หยุดเสีย</option>
             <option value="หยุดตามแผน PM">🟠 หยุดตามแผน PM</option>
+            <option value="หยุดตามแผนผลิต">🟣 หยุดตามแผนผลิต</option>
             <option value="เดินปกติ">🟢 เดินปกติ</option>
             <option value="—">⚪ ยังไม่เคยระบุ</option>
           </select></div>
@@ -903,6 +1230,30 @@
         <span id="qrCount" class="text-xs text-slate-500"></span>
       </div>
     </div>
+    <div id="qrA5" class="panel p-4 no-print hidden">
+      <h3 class="panel-title">ป้าย A5 รายเครื่อง</h3>
+      <p class="text-sm text-slate-600 mb-3">
+        เลือกเครื่อง แล้วดาวน์โหลดรูป (A5 · 300 dpi) หรือสั่งพิมพ์ A5 ได้เลย — ใช้ค่าที่บันทึกไว้ในทะเบียนเครื่องจักร
+        (ตั้งค่าระบบ › ทะเบียนเครื่องจักร) เช่น ลิงก์ฟอร์มรายเครื่อง และชื่อผู้รับผิดชอบ
+      </p>
+      <div class="flex flex-wrap items-end gap-3 mb-3">
+        <div><label class="lbl" for="qrA5Machine">เครื่องจักร</label>
+          <select id="qrA5Machine" class="inp !w-auto" style="min-width:18rem"></select></div>
+        <button type="button" class="btn btn-sec" id="qrA5Reload">โหลดทะเบียนใหม่</button>
+      </div>
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center gap-2"><span class="font-semibold text-sm min-w-[13rem]">QR เช็คชีตรายวัน</span>
+          <button type="button" class="btn btn-sec" id="qrTcheckPng">⬇ ดาวน์โหลดรูป</button>
+          <button type="button" class="btn btn-sec" id="qrTcheckPrint">🖨 พิมพ์ A5</button></div>
+        <div class="flex flex-wrap items-center gap-2"><span class="font-semibold text-sm min-w-[13rem]">QR บันทึกพารามิเตอร์</span>
+          <button type="button" class="btn btn-sec" id="qrTparamPng">⬇ ดาวน์โหลดรูป</button>
+          <button type="button" class="btn btn-sec" id="qrTparamPrint">🖨 พิมพ์ A5</button></div>
+        <div class="flex flex-wrap items-center gap-2"><span class="font-semibold text-sm min-w-[13rem]">แท็กเครื่อง (ชื่อ · รหัส · ผู้ดูแล · ผู้รับผิดชอบ)</span>
+          <button type="button" class="btn btn-sec" id="qrTtagPng">⬇ ดาวน์โหลดรูป</button>
+          <button type="button" class="btn btn-sec" id="qrTtagPrint">🖨 พิมพ์ A5</button></div>
+      </div>
+      <p id="qrA5Msg" class="text-xs text-slate-500 min-h-[1rem] mt-2"></p>
+    </div>
     <div id="qrGrid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3"></div>
   </section>
 
@@ -938,6 +1289,83 @@
   </section>
 
   <!-- ────────── ห้องสมุดคู่มือ (E-Book) ────────── -->
+  <!-- ────────── R&D Hub (เฉพาะผู้มีสิทธิ์ R&D — server ตรวจเองทุกคำสั่ง) ────────── -->
+  <section id="tab-mtl" class="tab-panel hidden space-y-4">
+    <h2 class="sr-only">ไทม์ไลน์เครื่องจักร</h2>
+    <div class="panel p-4 space-y-3">
+      <div class="flex flex-wrap items-end gap-3">
+        <div class="grow" style="min-width:14rem">
+          <label class="lbl" for="mtlMachine">เครื่องจักร</label>
+          <select id="mtlMachine" class="inp"></select>
+        </div>
+        <div><label class="lbl" for="mtlFrom">ตั้งแต่</label><input id="mtlFrom" type="date" class="inp !w-auto"></div>
+        <div><label class="lbl" for="mtlTo">ถึง</label><input id="mtlTo" type="date" class="inp !w-auto"></div>
+        <button type="button" id="mtlGo" class="btn" style="background:var(--brand)">ดูไทม์ไลน์</button>
+      </div>
+      <div class="flex flex-wrap gap-2" id="mtlRange" role="group" aria-label="ช่วงเวลาลัด">
+        <button type="button" class="chip" data-mtl-days="7">7 วัน</button>
+        <button type="button" class="chip" data-mtl-days="30">30 วัน</button>
+        <button type="button" class="chip" data-mtl-days="90">90 วัน</button>
+        <button type="button" class="chip" data-mtl-days="365">1 ปี</button>
+      </div>
+      <p id="mtlMsg" class="text-sm text-slate-500" role="status"></p>
+    </div>
+    <div id="mtlSummary" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+    <div class="panel p-4"><div id="mtlBand"></div></div>
+    <div class="panel p-4">
+      <div id="mtlChips" class="flex flex-wrap gap-2 mb-3"></div>
+      <div id="mtlBody" class="tl"></div>
+    </div>
+  </section>
+
+  <section id="tab-iso" class="tab-panel hidden space-y-4">
+    <h2 class="sr-only">ติดตาม ISO</h2>
+    <div class="flex flex-wrap items-center gap-3">
+      <p id="isoMsg" class="text-sm text-slate-500 grow" role="status"></p>
+      <button type="button" class="adm-mini" id="isoReload">รีเฟรช</button>
+    </div>
+    <div id="isoBody" class="space-y-4"></div>
+  </section>
+
+  <section id="tab-rd" class="tab-panel hidden space-y-4">
+    <h2 class="sr-only">R&amp;D</h2>
+    <div class="subtabs" role="tablist" id="rdSubs" aria-label="R&amp;D">
+      <button type="button" class="subtab active" role="tab" data-rdsub="proj" aria-selected="true">โปรเจค · ตารางงาน</button>
+      <button type="button" class="subtab" role="tab" data-rdsub="lab" aria-selected="false">ส่ง Lab / ทดสอบ</button>
+      <button type="button" class="subtab" role="tab" data-rdsub="docs" aria-selected="false">เอกสารแนบ</button>
+      <button type="button" class="subtab" role="tab" data-rdsub="std" aria-selected="false">มาตรฐานทดสอบ</button>
+      <button type="button" class="subtab" role="tab" data-rdsub="exp" aria-selected="false">ค่าใช้จ่าย</button>
+      <button type="button" class="subtab" role="tab" data-rdsub="calc" aria-selected="false">คำนวณสูตร</button>
+    </div>
+    <p id="rdMsg" class="text-sm text-slate-500" role="status"></p>
+    <div id="rdBody" class="space-y-4"></div>
+  </section>
+
+  <section id="tab-eng" class="tab-panel hidden space-y-4">
+    <h2 class="sr-only">งานวิศวกร</h2>
+    <div class="subtabs" role="tablist" id="engSubs" aria-label="งานวิศวกร">
+      <button type="button" class="subtab active" role="tab" data-engview="proj" aria-selected="true">โปรเจค · ตารางงาน</button>
+      <button type="button" class="subtab" role="tab" data-engview="list" aria-selected="false">งานทั้งหมด</button>
+      <button type="button" class="subtab" role="tab" data-engview="gantt" aria-selected="false">ไทม์ไลน์ตามคน</button>
+      <button type="button" class="subtab" role="tab" data-engview="kz" aria-selected="false">ติดตาม Kaizen</button>
+    </div>
+    <p id="engMsg" class="text-sm text-slate-500" role="status"></p>
+    <div id="engBody" class="space-y-4"></div>
+  </section>
+
+  <section id="tab-admin" class="tab-panel hidden space-y-4">
+    <h2 class="sr-only">ตั้งค่าระบบ</h2>
+    <div class="subtabs" role="tablist" id="admSubs" aria-label="ตั้งค่าระบบ">
+      <button type="button" class="subtab active" role="tab" data-admsub="cfg" aria-selected="true">ค่าตั้งต้น · LINE</button>
+      <button type="button" class="subtab" role="tab" data-admsub="users" aria-selected="false">ผู้ใช้และสิทธิ์</button>
+      <button type="button" class="subtab" role="tab" data-admsub="machines" aria-selected="false">ทะเบียนเครื่องจักร</button>
+    </div>
+    <p id="adminMsg" class="text-sm text-slate-500" role="status"></p>
+    <div id="adminBody" class="space-y-4"></div>
+  </section>
+
+  <section id="tab-guide" class="tab-panel hidden space-y-4"><div id="guideBody" class="space-y-4"></div></section>
+
   <section id="tab-manuals" class="tab-panel hidden space-y-4">
     <h2 class="sr-only">ห้องสมุดคู่มือ</h2>
     <div class="subtabs" role="tablist" aria-label="ความรู้ช่าง">
@@ -1001,6 +1429,8 @@
         <option value="">ส่งออกตามปี/เดือนที่เลือก</option>
         <option value="w0">รายสัปดาห์ - สัปดาห์นี้</option>
         <option value="w1">รายสัปดาห์ - สัปดาห์ที่แล้ว</option>
+        <option value="kpi">KPI Report แผนก (ฟอร์ม DCC · .xlsx)</option>
+        <option value="all">ทุกปี · CSV สำหรับให้ AI วิเคราะห์ (ซ่อนชื่อผู้แจ้ง)</option>
       </select>
       <button type="button" id="exportBtn"
               class="flex items-center gap-1.5 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold px-4 py-2 rounded-lg shadow-sm shadow-green-600/30 transition">
@@ -1127,7 +1557,7 @@
       </div>
       <div id="repeatStats" class="grid grid-cols-2 lg:grid-cols-3 gap-3"></div>
       <div class="panel p-4">
-        <h3 class="panel-title">รายการซ่อมซ้ำ — นับจำนวนครั้งต่อเครื่อง (สูตรเดียวกับชีทเดิม)</h3>
+        <h3 class="panel-title">รายการซ่อมซ้ำ — นับจำนวนครั้งต่อเครื่อง (สูตรเดียวกับชีตเดิม)</h3>
         <div class="overflow-x-auto">
           <table class="w-full text-sm"><thead><tr>
             <th class="th">เครื่องจักร</th><th class="th num">จำนวนครั้งที่แจ้ง</th>
@@ -1141,7 +1571,7 @@
         <div class="overflow-x-auto">
           <table class="w-full text-sm"><thead><tr>
             <th class="th">เครื่องจักร</th><th class="th">ใบก่อนหน้า</th><th class="th">ใบซ้ำ</th>
-            <th class="th num">ห่างกัน</th><th class="th">อาการซ้ำ</th><th class="th num">ค่าใช้จ่ายรวม</th>
+            <th class="th num">ห่างกัน</th><th class="th">อาการซ้ำ</th><th class="th">รหัสสาเหตุ</th><th class="th num">ค่าใช้จ่ายรวม</th>
           </tr></thead><tbody id="repeatBody"></tbody></table>
         </div>
       </div>
@@ -1259,7 +1689,7 @@
         <div class="overflow-x-auto"><table class="w-full text-sm as-cards">
           <thead><tr class="text-left text-slate-500 border-b border-slate-100">
             <th class="th">เครื่องจักร</th><th class="th">Availability</th>
-            <th class="th">หยุดเสีย (ชม.)</th><th class="th">หยุดตามแผน (ชม.)</th>
+            <th class="th">หยุดเสีย (ชม.)</th><th class="th">หยุดตามแผน (ชม.)</th><th class="th">หยุดตามแผนผลิต (ชม.)</th>
             <th class="th">จำนวนครั้งที่เสีย</th><th class="th">MTBF (ชม.)</th><th class="th">MTTR (ชม.)</th>
           </tr></thead><tbody id="impUpBody"></tbody>
         </table></div>
@@ -1346,7 +1776,7 @@
         </div>
       </div>
       <div class="panel p-4">
-        <h3 class="panel-title">ข้อมูล PM รายเดือน (ตรงกับชีท "PM รายเดือน" ของไฟล์เดิม)</h3>
+        <h3 class="panel-title">ข้อมูล PM รายเดือน (ตรงกับชีต "PM รายเดือน" ของไฟล์เดิม)</h3>
         <div id="pmInputs" class="grid sm:grid-cols-3 gap-4"></div>
       </div>
 
@@ -1364,6 +1794,32 @@
 
 <!-- รายชื่อช่างจากชีต Users — ใช้เติมช่อง "ผู้เข้าซ่อม" ใน modal -->
 <datalist id="teamList"></datalist>
+
+<!-- ══════════════════ R&D: ฟอร์มเพิ่ม/แก้ ══════════════════ -->
+<div id="rdModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 overflow-y-auto p-4"
+     role="dialog" aria-modal="true" aria-labelledby="rdModalT">
+  <div class="panel max-w-lg mx-auto my-4 overflow-hidden animate-pop">
+    <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+      <h2 id="rdModalT" class="font-bold text-lg"></h2>
+      <button type="button" id="rdModalX" aria-label="ปิด"
+              class="w-8 h-8 rounded-lg grid place-items-center text-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700">&times;</button>
+    </div>
+    <form id="rdForm" class="p-5 space-y-3" autocomplete="off"></form>
+  </div>
+</div>
+
+<!-- ══════════════════ งานวิศวกร: ฟอร์มเพิ่ม/แก้ ══════════════════ -->
+<div id="engModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 overflow-y-auto p-4"
+     role="dialog" aria-modal="true" aria-labelledby="engModalT">
+  <div class="panel max-w-2xl mx-auto my-4 overflow-hidden animate-pop">
+    <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+      <h2 id="engModalT" class="font-bold text-lg"></h2>
+      <button type="button" id="engModalX" aria-label="ปิด"
+              class="w-8 h-8 rounded-lg grid place-items-center text-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700">&times;</button>
+    </div>
+    <div id="engForm" class="p-5 space-y-4"></div>
+  </div>
+</div>
 
 <!-- ══════════════════ MODAL ══════════════════ -->
 <div id="modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 overflow-y-auto p-4"
@@ -1384,6 +1840,24 @@
 <!-- รายละเอียดใต้การ์ด KPI — กว้างกว่าหน้าต่างอื่นเพราะเป็นตาราง ไม่ใช่ฟอร์ม -->
 <!-- z-40 ต่ำกว่าหน้าต่างอื่นโดยตั้งใจ — เปิดใบแจ้งซ่อมจากตารางนี้แล้วหน้าต่างใบต้องทับขึ้นมา
      พอปิดใบก็กลับมาเจอตารางเดิมที่ค้างไว้ ไม่ต้องกดเปิดการ์ดใหม่ทุกครั้ง -->
+<!-- กรอกสาเหตุที่ KPI ไม่บรรลุเป้า จากปุ่มบนการ์ด — z-40 เท่าหน้าต่างรายละเอียด KPI -->
+<div id="kwModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-40 overflow-y-auto p-4"
+     role="dialog" aria-modal="true" aria-labelledby="kwTitle">
+  <div class="panel max-w-2xl mx-auto my-8 overflow-hidden animate-pop">
+    <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+      <div class="min-w-0">
+        <h2 id="kwTitle" class="font-bold text-lg"></h2>
+        <p id="kwSub" class="text-sm text-slate-500"></p>
+      </div>
+      <button type="button" id="kwClose" aria-label="ปิด"
+              class="w-8 h-8 rounded-lg grid place-items-center text-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0">&times;</button>
+    </div>
+    <div class="p-5">
+      <div id="kwBody"></div>
+      <p class="text-[11px] text-slate-400 mt-3">บันทึกอัตโนมัติเมื่อออกจากช่อง · ลงช่องสาเหตุ/การแก้ไข/การป้องกันในไฟล์ KPI Report ตอน Export</p>
+    </div>
+  </div>
+</div>
 <div id="kpiDrillModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-40 overflow-y-auto p-4"
      role="dialog" aria-modal="true" aria-labelledby="kdTitle">
   <div class="panel max-w-5xl mx-auto my-8 overflow-hidden animate-pop">
@@ -1496,6 +1970,10 @@
           <input id="pwInput" type="password" inputmode="numeric" class="inp"
                  autocomplete="current-password" placeholder="ตัวเลข — ตั้งครั้งแรกขอ 6–8 หลัก">
         </div>
+        <div class="space-y-1">
+          <label class="flex items-center gap-2 text-sm text-slate-600"><input id="rememberInput" type="checkbox" class="accent-[#04834a]"> จำอีเมลไว้ในเครื่องนี้</label>
+          <label id="keepRow" class="flex items-start gap-2 text-sm text-slate-600" hidden><input id="keepInput" type="checkbox" class="accent-[#04834a] mt-0.5"> <span>ค้างล็อกอินไว้ <b id="keepDaysTxt">14</b> วัน<br><span class="text-xs text-slate-400">เฉพาะเครื่องของคุณเอง — อย่าใช้กับเครื่องที่ใช้ร่วมกัน</span></span></label>
+        </div>
         <p id="pwMsg" class="text-sm text-red-600 min-h-[1.25rem]" role="alert"></p>
         <button id="pwBtn" type="submit"
                 class="w-full bg-[#04834a] hover:bg-[#046b36] text-white font-bold py-3 rounded-xl shadow-lg shadow-[#04834a]/25 transition">
@@ -1523,6 +2001,11 @@
 </div>
 
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<div id="tvBar" class="tv-only" role="status">
+  <span id="tvStat"></span>
+  <span id="tvHint"></span>
+  <span id="tvDots" class="tv-dots" aria-hidden="true"></span>
+</div>
 
 <!-- chart.js · datalabels · qrcode · xlsx ไม่ได้โหลดตรงนี้แล้ว รวมกัน 1.09 MB
      ที่ทุกคนเคยโหลดทุกครั้งแม้ไม่ได้ใช้ ตอนนี้ loadScript() ใน app.html ดึงให้ตอนจะใช้จริง
@@ -1534,5 +2017,7 @@
   window.PLANT_URL = document.body.dataset.plantUrl || "";
 </script>
 <?!= include("app") ?>
+<?!= include("guide") ?>
+<?!= include("festival") ?>
 </body>
 </html>

@@ -1,0 +1,128 @@
+<!--! Free CMMS for poor engineers — https://github.com/twnote05/Free-CMMS-For-poor-Engineer
+     Required Notice: Copyright 2026 IE จอมขี้เกียจ
+     PolyForm Noncommercial 1.0.0 — ห้ามใช้เชิงพาณิชย์ · ดู LICENSE.md -->
+<style>
+/* ═══════════ ธีมเทศกาล ═══════════
+   เปลี่ยนเฉพาะ "สีเน้น" (เมนูซ้าย ปุ่มหลัก ตัวหนังสือเน้น) + แถบอวยพรใต้หัวเว็บ — พื้นหลังหน้า ตาราง และตัวหนังสือหลักไม่เปลี่ยน อ่านชัดเท่าเดิม
+   ทุกชุดสีผ่านเทสต์: ตัวหนังสือขาวบน --brand / --brand-2 ≥ 4.5:1 และบน --brand-dark ≥ 7:1
+   ไม่ใช้แอนิเมชัน · ไม่ครอบจอทีวี · ไม่ครอบใบ PDF/รายงาน (สร้างฝั่ง server) · สั่งพิมพ์จากหน้าเว็บจะซ่อนแถบอวยพร */
+html[data-fest="newyear"] { --brand: #4338ca; --brand-dark: #312e81; --brand-2: #5b50e0; --brand-glow: #fcd34d; --side-a: #0f1030; --side-b: #070717; --side-hover: rgba(252,211,77,.14); --brand-shadow: rgba(67,56,202,.9); --brand-ring: rgba(67,56,202,.22); }
+html[data-fest="cny"], html[data-fest="christmas"] { --brand: #b91c1c; --brand-dark: #7f1d1d; --brand-2: #c62828; --brand-glow: #fbbf24; --side-a: #2a0a0a; --side-b: #140404; --side-hover: rgba(251,191,36,.14); --brand-shadow: rgba(185,28,28,.9); --brand-ring: rgba(185,28,28,.22); }
+html[data-fest="christmas"] { --brand-glow: #86efac; --side-a: #052e16; --side-b: #021a0d; --side-hover: rgba(134,239,172,.14); }
+html[data-fest="valentine"], html[data-fest="piya"] { --brand: #be185d; --brand-dark: #831843; --brand-2: #c9206a; --brand-glow: #f9a8d4; --side-a: #2a0a18; --side-b: #14050d; --side-hover: rgba(249,168,212,.14); --brand-shadow: rgba(190,24,93,.9); --brand-ring: rgba(190,24,93,.22); }
+html[data-fest="makha"], html[data-fest="visakha"], html[data-fest="asahna"] { --brand: #92400e; --brand-dark: #78350f; --brand-2: #a64b0f; --brand-glow: #fcd34d; --side-a: #1f1608; --side-b: #120d04; --side-hover: rgba(252,211,77,.14); --brand-shadow: rgba(146,64,14,.9); --brand-ring: rgba(146,64,14,.22); }
+html[data-fest="songkran"], html[data-fest="mother"] { --brand: #0369a1; --brand-dark: #075985; --brand-2: #0b74b0; --brand-glow: #7dd3fc; --side-a: #06202e; --side-b: #03121b; --side-hover: rgba(125,211,252,.14); --brand-shadow: rgba(3,105,161,.9); --brand-ring: rgba(3,105,161,.22); }
+html[data-fest="labour"] { --brand: #1d4ed8; --brand-dark: #1e3a8a; --brand-2: #2358de; --brand-glow: #93c5fd; --side-a: #0b1633; --side-b: #050b1c; --side-hover: rgba(147,197,253,.14); --brand-shadow: rgba(29,78,216,.9); --brand-ring: rgba(29,78,216,.22); }
+html[data-fest="father"] { --brand: #a16207; --brand-dark: #713f12; --brand-2: #9b5e07; --brand-glow: #fde047; --side-a: #1f1905; --side-b: #120e02; --side-hover: rgba(253,224,71,.14); --brand-shadow: rgba(161,98,7,.9); --brand-ring: rgba(161,98,7,.22); }
+html[data-fest="halloween"] { --brand: #c2410c; --brand-dark: #7c2d12; --brand-2: #c8470f; --brand-glow: #fb923c; --side-a: #1a0f06; --side-b: #0c0702; --side-hover: rgba(251,146,60,.14); --brand-shadow: rgba(194,65,12,.9); --brand-ring: rgba(194,65,12,.22); }
+html[data-fest="loy"] { --brand: #0e7490; --brand-dark: #164e63; --brand-2: #10809f; --brand-glow: #fcd34d; --side-a: #07202b; --side-b: #03121a; --side-hover: rgba(252,211,77,.14); --brand-shadow: rgba(14,116,144,.9); --brand-ring: rgba(14,116,144,.22); }
+/* ปุ่ม/ช่องติ๊กที่ฝังสีเขียวไว้ในคลาส Tailwind (bg-[#04834a] ฯลฯ) ตามสีธีมด้วย */
+html[data-fest] [class*="bg-[#04834a]"] { background-color: var(--brand); }
+html[data-fest] [class*="hover:bg-[#046b36]"]:hover { background-color: var(--brand-dark); }
+html[data-fest] [class*="accent-[#04834a]"] { accent-color: var(--brand); }
+.fest-bar { display: flex; align-items: center; gap: .5rem; padding: .375rem .5rem .375rem 1rem; background: var(--brand-dark, #046b36); color: #fff; font-size: .875rem; font-weight: 600; line-height: 1.4; }
+.fest-bar[hidden] { display: none; }
+.fest-txt { flex: 1; min-width: 0; }
+.fest-x { flex: none; min-width: 2.25rem; min-height: 2.25rem; border: 0; border-radius: .5rem; background: transparent; color: #fff; font-size: 1.25rem; line-height: 1; cursor: pointer; font-family: inherit; }
+.fest-x:hover { background: rgba(255,255,255,.18); }
+/* ไอคอนบนมุมโลโก้ — เอียงเล็กน้อยเหมือนสวมหมวก · แสดงเฉพาะเมื่อมีธีม */
+.fest-hat { position: absolute; top: -18px; left: -11px; width: 34px; height: 34px; transform: rotate(-14deg); pointer-events: none; filter: drop-shadow(0 1px 1px rgba(0,0,0,.45)); }
+.fest-hat[hidden] { display: none; }
+.fest-hat svg { display: block; width: 100%; height: 100%; }
+@media print { .fest-bar, .fest-hat { display: none; } }
+</style>
+<script>
+/* รายการเทศกาล — เรียงตามลำดับความสำคัญ (วันที่ซ้อนกัน เทศกาลที่อยู่ก่อนชนะ) · pal = ชุดสี (อยู่ใน CSS ด้านบน) · ไม่ใส่วันเฉลิมพระชนมพรรษา (ตกลงไว้: ไม่ครอบธีมสีวันสำคัญของพระมหากษัตริย์)
+   fixed = ช่วงวันที่ทุกปี [จาก, ถึง] รูปแบบ ดด-วว (ข้ามปีได้) · ตารางตามจันทรคติอยู่ FEST_LUNAR ต่อปี ค.ศ. · ห้ามเขียนสแลชสองตัวติดกันนอกคอมเมนต์ (HtmlService ตัดทั้งบรรทัด) */
+const FEST = [
+  { id: "cny",       name: "ตรุษจีน",         greet: "สุขสันต์วันตรุษจีน — ซินเจียยู่อี่ ซินนี้ฮวบไช้" },
+  { id: "makha",     name: "วันมาฆบูชา",      greet: "วันมาฆบูชา — ขอให้ทุกท่านมีความสุข สงบ และร่มเย็น" },
+  { id: "visakha",   name: "วันวิสาขบูชา",    greet: "วันวิสาขบูชา — ขอให้ทุกท่านมีความสุข สงบ และร่มเย็น" },
+  { id: "asahna",    name: "วันอาสาฬหบูชา",   greet: "วันอาสาฬหบูชาและวันเข้าพรรษา — ขอให้ทุกท่านมีความสุข สงบ และร่มเย็น" },
+  { id: "loy",       name: "ลอยกระทง",        greet: "สุขสันต์วันลอยกระทง — ลอยกระทงอย่างปลอดภัย" },
+  { id: "songkran",  name: "สงกรานต์",        greet: "สุขสันต์วันสงกรานต์ — ขับขี่ปลอดภัย ดื่มไม่ขับ", fixed: ["04-12", "04-16"] },
+  { id: "newyear",   name: "ปีใหม่",          greet: "สุขสันต์วันปีใหม่ — ขอให้ปลอดภัยและงานราบรื่นตลอดปี", fixed: ["12-30", "01-02"] },
+  { id: "labour",    name: "วันแรงงาน",       greet: "วันแรงงานแห่งชาติ — ขอบคุณทุกคนที่ร่วมแรงร่วมใจ", fixed: ["05-01", "05-01"] },
+  { id: "mother",    name: "วันแม่",          greet: "สุขสันต์วันแม่แห่งชาติ", fixed: ["08-11", "08-12"] },
+  { id: "piya",      name: "วันปิยมหาราช",    greet: "วันปิยมหาราช — น้อมรำลึกในพระมหากรุณาธิคุณ", fixed: ["10-23", "10-23"] },
+  { id: "halloween", name: "ฮาโลวีน",         greet: "Happy Halloween", fixed: ["10-30", "10-31"] },
+  { id: "father",    name: "วันพ่อ",          greet: "สุขสันต์วันพ่อแห่งชาติ", fixed: ["12-04", "12-05"] },
+  { id: "christmas", name: "คริสต์มาส",       greet: "Merry Christmas — สุขสันต์วันคริสต์มาส", fixed: ["12-24", "12-25"] },
+  { id: "valentine", name: "วาเลนไทน์",       greet: "Happy Valentine’s Day", fixed: ["02-13", "02-14"] }
+];
+/* ตามจันทรคติ: ตรุษจีนตั้งแต่ก่อนวันตรุษ 1 วันถึงวันที่ 3 · วันพระใหญ่รวมวันหยุดชดเชย/เข้าพรรษา · ลอยกระทงคร่อมวันก่อน-หลังพระจันทร์เต็มดวง (แหล่งข้อมูลต่างกัน 1 วัน)
+   ตรุษจีนตรวจแล้วถึงปี 2030 · วันพระใหญ่และลอยกระทงมีถึงปี 2027 เท่านั้น — ปี 2028 ขึ้นไปธีมกลุ่มนี้จะไม่ขึ้นจนกว่าจะเติมตาราง (ธีมวันคงที่ยังทำงานตามปกติ) */
+const FEST_LUNAR = {
+  cny:     { 2026: ["02-16", "02-19"], 2027: ["02-05", "02-08"], 2028: ["01-25", "01-28"], 2029: ["02-12", "02-15"], 2030: ["02-02", "02-05"] },
+  makha:   { 2026: ["03-03", "03-03"], 2027: ["02-21", "02-22"] },
+  visakha: { 2026: ["05-31", "06-01"], 2027: ["05-20", "05-20"] },
+  asahna:  { 2026: ["07-29", "07-30"], 2027: ["07-18", "07-19"] },
+  loy:     { 2026: ["11-23", "11-25"], 2027: ["11-12", "11-15"] }
+};
+const FEST_LUNAR_UNTIL = 2027;
+
+/* ไอคอนเล็กบนมุมโลโก้ ("หมวก" ตามเทศกาล) — SVG ล้วนในโค้ด ไม่โหลดจากข้างนอก · วันปิยมหาราชไม่ใส่ · วันพระใหญ่ใช้ดอกบัวแทนหมวกเพื่อความเหมาะสม */
+const FEST_HAT = {
+  cny: '<svg viewBox="0 0 24 24"><rect x="11" y="2" width="2" height="3" fill="#92400e"/><ellipse cx="12" cy="12" rx="7" ry="6.5" fill="#dc2626"/><path d="M12 5.5V18.5M8 6.5C6.5 10 6.5 14 8 17.5M16 6.5C17.5 10 17.5 14 16 17.5" stroke="#fbbf24" fill="none" stroke-width="1"/><rect x="9" y="18" width="6" height="2" fill="#fbbf24"/></svg>',
+  makha: '<svg viewBox="0 0 24 24"><path d="M12 5C15 8 15 13 12 17C9 13 9 8 12 5Z" fill="#f9a8d4"/><path d="M12 17C8 17 5 14 4.5 10C8 10 10.5 12 12 17Z" fill="#f472b6"/><path d="M12 17C16 17 19 14 19.5 10C16 10 13.5 12 12 17Z" fill="#f472b6"/><path d="M4 19.5H20" stroke="#16a34a" stroke-width="2" stroke-linecap="round"/></svg>',
+  visakha: '<svg viewBox="0 0 24 24"><path d="M12 5C15 8 15 13 12 17C9 13 9 8 12 5Z" fill="#f9a8d4"/><path d="M12 17C8 17 5 14 4.5 10C8 10 10.5 12 12 17Z" fill="#f472b6"/><path d="M12 17C16 17 19 14 19.5 10C16 10 13.5 12 12 17Z" fill="#f472b6"/><path d="M4 19.5H20" stroke="#16a34a" stroke-width="2" stroke-linecap="round"/></svg>',
+  asahna: '<svg viewBox="0 0 24 24"><path d="M12 5C15 8 15 13 12 17C9 13 9 8 12 5Z" fill="#f9a8d4"/><path d="M12 17C8 17 5 14 4.5 10C8 10 10.5 12 12 17Z" fill="#f472b6"/><path d="M12 17C16 17 19 14 19.5 10C16 10 13.5 12 12 17Z" fill="#f472b6"/><path d="M4 19.5H20" stroke="#16a34a" stroke-width="2" stroke-linecap="round"/></svg>',
+  loy: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="18" rx="9" ry="3.5" fill="#16a34a"/><path d="M12 5C14 8 14 11 12 13C10 11 10 8 12 5Z" fill="#fb923c"/><rect x="11.2" y="12.5" width="1.6" height="5" fill="#fff"/></svg>',
+  songkran: '<svg viewBox="0 0 24 24"><g fill="#f472b6" stroke="#be185d" stroke-width=".6"><circle cx="12" cy="6" r="3.5"/><circle cx="18" cy="10.5" r="3.5"/><circle cx="15.7" cy="17.5" r="3.5"/><circle cx="8.3" cy="17.5" r="3.5"/><circle cx="6" cy="10.5" r="3.5"/></g><circle cx="12" cy="12" r="3" fill="#fde047"/></svg>',
+  newyear: '<svg viewBox="0 0 24 24"><path d="M12 3L18 19H6Z" fill="#6366f1"/><path d="M9 12H15M8 16H16" stroke="#fcd34d" stroke-width="1.5"/><circle cx="12" cy="3" r="2" fill="#fcd34d"/></svg>',
+  labour: '<svg viewBox="0 0 24 24"><path d="M4 16A8 8 0 0 1 20 16Z" fill="#facc15"/><rect x="3" y="16" width="18" height="3" rx="1.5" fill="#eab308"/><rect x="10.5" y="6" width="3" height="10" fill="#fde047"/></svg>',
+  mother: '<svg viewBox="0 0 24 24"><g fill="#ffffff" stroke="#94a3b8" stroke-width=".6"><circle cx="12" cy="6" r="3.5"/><circle cx="18" cy="10.5" r="3.5"/><circle cx="15.7" cy="17.5" r="3.5"/><circle cx="8.3" cy="17.5" r="3.5"/><circle cx="6" cy="10.5" r="3.5"/></g><circle cx="12" cy="12" r="3" fill="#fde047"/></svg>',
+  father: '<svg viewBox="0 0 24 24"><g fill="#facc15" stroke="#a16207" stroke-width=".6"><circle cx="12" cy="6" r="3.5"/><circle cx="18" cy="10.5" r="3.5"/><circle cx="15.7" cy="17.5" r="3.5"/><circle cx="8.3" cy="17.5" r="3.5"/><circle cx="6" cy="10.5" r="3.5"/></g><circle cx="12" cy="12" r="3" fill="#f97316"/></svg>',
+  halloween: '<svg viewBox="0 0 24 24"><path d="M12 2L17 15H7Z" fill="#1f2937" stroke="#fb923c" stroke-width=".9"/><rect x="6.5" y="13.5" width="11" height="2.5" fill="#f97316"/><ellipse cx="12" cy="18" rx="9.5" ry="2.5" fill="#111827" stroke="#fb923c" stroke-width=".9"/></svg>',
+  christmas: '<svg viewBox="0 0 24 24"><path d="M4 17C5 8 11 3 19 5C17 9 17 13 20 17Z" fill="#dc2626"/><rect x="3" y="16" width="18" height="4" rx="2" fill="#fff" stroke="#cbd5e1" stroke-width=".6"/><circle cx="19.5" cy="5.5" r="2.5" fill="#fff" stroke="#cbd5e1" stroke-width=".6"/></svg>',
+  valentine: '<svg viewBox="0 0 24 24"><path d="M12 20C4 14 3 9 6.5 6.5C9 5 11 6.5 12 8C13 6.5 15 5 17.5 6.5C21 9 20 14 12 20Z" fill="#ec4899"/></svg>'
+};
+
+const festIn = (md, a, b) => (a <= b ? md >= a && md <= b : md >= a || md <= b);
+
+/** เทศกาลของวันที่ day = "ปปปป-ดด-วว" (ไม่มี = null) */
+function festPick(day) {
+  const y = day.slice(0, 4), md = day.slice(5, 10);
+  for (const f of FEST) {
+    const w = f.fixed || (FEST_LUNAR[f.id] || {})[y];
+    if (w && festIn(md, w[0], w[1])) return f;
+  }
+  return null;
+}
+
+/** ตัดสินว่าวันนี้ควรขึ้นธีมอะไร: ปิดที่ชีตตั้งค่า (on=false) · ปิดเฉพาะเครื่อง (off) · จอทีวี (tv) = ไม่ขึ้นเลย · force = รหัสที่แอดมินบังคับไว้ทดสอบ */
+function festResolve(o) {
+  if (!o.on || o.off || o.tv) return null;
+  const forced = o.force && FEST.find((f) => f.id === o.force);
+  return forced || festPick(o.day);
+}
+
+const festDay = () => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const festGet = (k) => { try { return localStorage.getItem(k) || ""; } catch (_) { return ""; } };
+const festSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (_) {} };
+
+function festApply() {
+  const ds = document.body.dataset, root = document.documentElement, bar = document.getElementById("festBar"), btn = document.getElementById("festBtn");
+  const tv = typeof TV_URL !== "undefined" && TV_URL;
+  const f = festResolve({ day: festDay(), on: ds.festOn === "1", force: ds.festForce || "", off: festGet("mt_fest_off") === "1", tv });
+  /* ปุ่มสลับธีมของเครื่องนี้: โผล่เฉพาะวันที่มีเทศกาลจริง (ปิดไว้แล้วก็ยังต้องมีปุ่มให้เปิดกลับ) */
+  const live = !tv && ds.festOn === "1" && !!(ds.festForce ? FEST.find((x) => x.id === ds.festForce) : festPick(festDay()));
+  if (btn) { btn.hidden = !live; btn.textContent = f ? "🎨 ธีม: เปิด" : "🎨 ธีม: ปิด"; btn.setAttribute("aria-pressed", String(!!f)); }
+  if (f) root.dataset.fest = f.id; else delete root.dataset.fest;
+  const hat = document.getElementById("festHat");
+  if (hat) { hat.innerHTML = (f && FEST_HAT[f.id]) || ""; hat.hidden = !(f && FEST_HAT[f.id]); }
+  const x = festGet("mt_fest_x") === f?.id + ":" + festDay().slice(0, 4);
+  if (bar) {
+    bar.hidden = !f || x;
+    if (f) document.getElementById("festTxt").textContent = f.greet;
+  }
+}
+
+(function festInit() {
+  const btn = document.getElementById("festBtn"), x = document.getElementById("festX");
+  if (btn) btn.addEventListener("click", () => { festSet("mt_fest_off", festGet("mt_fest_off") === "1" ? "" : "1"); festApply(); });
+  if (x) x.addEventListener("click", () => { const f = festResolve({ day: festDay(), on: true, force: document.body.dataset.festForce || "" }); if (f) festSet("mt_fest_x", f.id + ":" + festDay().slice(0, 4)); festApply(); });
+  festApply();
+  setInterval(festApply, 36e5);        /* เปิดหน้าค้างข้ามเที่ยงคืนก็เปลี่ยนธีมเอง */
+})();
+</script>
