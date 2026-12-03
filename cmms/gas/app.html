@@ -1656,6 +1656,7 @@ function applyLock() {
   /* เมนู R&D โผล่เฉพาะคนที่ server บอกว่ามีสิทธิ์ (rdAccess) — ซ่อนเมนูไม่ใช่การกันสิทธิ์ ทุก api ตรวจเองอีกชั้น */
   $("#navRd")?.classList.toggle("hidden", !(on && RD.level));
   $("#navIso")?.classList.toggle("hidden", !(on && ISO.level));
+  $("#navFormula")?.classList.toggle("hidden", !(on && isLead() && !ISO.restricted));
   /* เมนูที่ไม่มีประโยชน์กับคนที่ยังไม่ล็อกอิน ให้หายไปเลยดีกว่าโชว์แล้วกดไม่ได้
      คนนอกที่เข้ามาแจ้งซ่อมจะเหลือแค่ 2 เมนูที่เขาใช้จริง — ติดตามสถานะ กับ แจ้งซ่อมใหม่ */
   $$(".needs-login").forEach((el) => el.classList.toggle("hidden", !on));
@@ -1694,7 +1695,7 @@ function applyLock() {
   plant.href = plantUrl ? plantUrl + (TV_URL && plantUrl.indexOf("tv=1") < 0 ? "&tv=1" : "") : "#";
   plant.classList.toggle("hidden", !hasPlant);
 
-  $("#navExtHead").classList.toggle("hidden", !hasStock && !hasWI && !hasPlant);
+  navSync();
 
   const who = $("#whoami");
   who.classList.toggle("hidden", !on);
@@ -3503,6 +3504,7 @@ function renderBell() {
   if (seen.size !== before) saveSeen();
 
   const unread = items.filter((x) => !seen.has(x.key));
+  motionBell(unread);
   const dot = $("#bellCount");
   if (dot) {
     dot.textContent = unread.length > 9 ? "9+" : String(unread.length);
@@ -4168,6 +4170,7 @@ function renderDashboard() {
     `${p.month ? MONTHS()[+p.month - 1] + " " : "ทั้งปี "}${yearLabel(p.year)} · ${nf(p.list.length)} ใบ`;
   (PANELS[subTab] || panelOverview)(p);
   attachTableSaves();
+  motionCount($("#tab-report"));
 }
 
 /* ── 1) หน้าสรุป ── */
@@ -6904,6 +6907,251 @@ function renderDailyCheck() {
   pill.classList.toggle("zero", missing === 0);
 }
 
+/* ═══════════ เปลี่ยนสูตรผลิต ═══════════
+   ฟอร์มกรอก (Google Form) → คำขอในหน้านี้ → "ออก MEMO" (server รันเลข + ถ่ายสำเนาข้อมูล) → พิมพ์ A4 ให้ผู้บริหารเซ็น → "ลงผลเซ็น"
+   ตัวช่วยคิด/สร้าง MEMO ด้านล่างเป็นฟังก์ชันล้วน (ไม่แตะหน้าจอ) เพื่อทดสอบได้ — เอกสารสร้างจากสำเนาที่ server ถ่ายไว้ ไม่ใช่จากชีตสด */
+const FX = { data: null, filter: "all", busy: false };
+const FX_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+const FX_STATUS_STYLE = { "รอเซ็น": "background:#fef9c3;color:#854d0e", "อนุมัติ": "background:#dcfce7;color:#166534", "ไม่อนุมัติ": "background:#fee2e2;color:#991b1b", "ยกเลิก": "background:#f1f5f9;color:#64748b" };
+
+/** 2026-11-28 → "28 พฤศจิกายน 69" (รูปแบบวันที่ของ MEMO เดิม: พ.ศ. 2 หลัก) */
+function fxThDate(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || ""));
+  return m && FX_MONTHS[+m[2] - 1] ? `${+m[3]} ${FX_MONTHS[+m[2] - 1]} ${(+m[1] + 543) % 100}` : "";
+}
+const fxN = (v) => (typeof v === "number" ? String(Math.round(v * 100) / 100) : String(v));
+const fxSfx = (unit) => (unit === "%" ? "%" : " " + unit);
+const fxVal = (v, unit) => (v === "" || v == null ? "—" : fxN(v) + fxSfx(unit));
+
+/** ชนิดการเปลี่ยนของวัตถุดิบหนึ่งบรรทัด: up/down/same (ตัวเลขทั้งคู่) · new (ไม่มีของเดิม) · drop (เลิกใช้) · text (ไม่ใช่ตัวเลข) */
+function fxLine(l) {
+  const a = l.from, b = l.to;
+  if (a === "" && b !== "") return { kind: "new" };
+  if (b === "" && a !== "") return { kind: "drop" };
+  if (typeof a === "number" && typeof b === "number") {
+    const d = Math.round((b - a) * 100) / 100;
+    return { kind: d > 0 ? "up" : d < 0 ? "down" : "same", delta: d };
+  }
+  return { kind: String(a) === String(b) ? "same" : "text" };
+}
+
+/** ประโยคในช่อง "รายละเอียด": recycle จากเดิม 19% เพิ่มขึ้นเป็น 25% และ CaCO3 … */
+function fxSentence(lines, unit) {
+  const u = fxSfx(unit), parts = [];
+  lines.forEach((l) => {
+    const k = fxLine(l).kind;
+    if (k === "up" || k === "down") parts.push(`${l.name} จากเดิม ${fxN(l.from)}${u} ${k === "up" ? "เพิ่มขึ้น" : "ลดลง"}เป็น ${fxN(l.to)}${u}`);
+    else if (k === "new") parts.push(`เพิ่ม ${l.name} ในสูตรที่ ${fxN(l.to)}${u}`);
+    else if (k === "drop") parts.push(`เลิกใช้ ${l.name} (เดิม ${fxN(l.from)}${u})`);
+    else if (k === "text") parts.push(`${l.name} จากเดิม ${l.from} เป็น ${l.to}`);
+  });
+  if (!parts.length) return "ปรับสูตรการผลิต";
+  return parts.length === 1 ? parts[0] : parts.slice(0, -1).join(", ") + " และ " + parts[parts.length - 1];
+}
+
+/** สรุปสั้นสำหรับรายการ: "recycle 19→25% · CaCO3 30→28.5% +1" */
+function fxSummary(r) {
+  const ch = r.lines.filter((l) => fxLine(l).kind !== "same");
+  const one = (l) => {
+    const k = fxLine(l).kind;
+    return k === "new" ? `+${l.name} ${fxN(l.to)}${fxSfx(r.unit)}` : k === "drop" ? `−${l.name}` : `${l.name} ${fxN(l.from)}→${fxN(l.to)}${fxSfx(r.unit)}`;
+  };
+  const show = ch.slice(0, 2).map(one).join(" · ");
+  return (show || "ไม่มีรายการเปลี่ยน") + (ch.length > 2 ? ` +${ch.length - 2}` : "");
+}
+
+/** MEMO A4 หน้าตาตามเอกสารตัวอย่างของบริษัท · m = สำเนาที่ server ถ่ายไว้ตอนออก ({no, snap}) */
+function formulaMemoHtml(m, logo) {
+  const x = m.snap, c = x.cfg || {}, u = x.unit || "%";
+  const rows = x.lines.map((l) => {
+    const f = fxLine(l), mark = f.kind === "up" ? `▲ ${fxN(f.delta)}` : f.kind === "down" ? `▼ ${fxN(Math.abs(f.delta))}` : f.kind === "new" ? "เพิ่มใหม่" : f.kind === "drop" ? "เลิกใช้" : f.kind === "same" ? "เท่าเดิม" : "";
+    return `<tr><td>${esc(l.name)}</td><td>${esc(fxVal(l.from, u))}</td><td class="${f.kind === "same" ? "" : "fm-up"}">${esc(fxVal(l.to, u))}</td><td>${esc(mark)}</td></tr>`;
+  }).join("");
+  const sig = (role, title, who) => `<div class="fmemo-sig"><b>${esc(role)}</b><div class="ln"></div><div class="who">${who ? "(" + esc(who) + ")" : ""}</div><div>${esc(title)}</div><div class="dt">วันที่ ....../....../......</div></div>`;
+  return `<div class="fmemo">
+    <div class="fmemo-top">${logo ? `<img class="fmemo-logo" src="${esc(logo)}" alt="">` : ""}<div class="fmemo-co">${esc(c.company || "")}</div><div class="fmemo-no">เลขที่ ${esc(m.no)}</div></div>
+    <div class="fmemo-title">MEMO</div>
+    <table class="fmemo-meta">
+      <tr><td>เรื่อง</td><td>ขอปรับเปลี่ยนสูตรการผลิต · ${esc(x.machine)}${x.product ? " · " + esc(x.product) : ""}</td></tr>
+      <tr><td>ถึง/เรียน</td><td>${esc(c.to || "")}</td></tr>
+      <tr><td>สำเนาถึง</td><td>${esc(c.cc || "")}</td></tr>
+      <tr><td>วันที่</td><td>${esc(fxThDate(x.issuedAt))}</td></tr>
+      <tr><td>สิ่งที่แนบมาด้วย</td><td>สูตรการผลิตใหม่ (ตารางเปรียบเทียบด้านล่าง)</td></tr>
+    </table>
+    <div class="fmemo-h">รายละเอียด</div>
+    <p>เนื่องจากมีการปรับเปลี่ยนอัตราส่วนของ ${esc(fxSentence(x.lines, u))} ของเครื่อง ${esc(x.machine)} จุดประสงค์เพื่อ ${esc(x.reason)}${x.impact ? " · ข้อควรระวัง/ผลกระทบ: " + esc(x.impact) : ""}${x.start ? " · กำหนดเริ่มใช้สูตรใหม่ " + esc(fxThDate(x.start)) : ""} จึงได้ทำการร้องขอให้ทาง${esc(c.to || "")}พิจารณาเพื่อปรับเปลี่ยนสูตรการผลิต</p>
+    <table class="fmemo-tbl"><thead><tr><th>วัตถุดิบ</th><th>สูตรเดิม</th><th>สูตรใหม่</th><th>เปลี่ยน</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="fmemo-ask">จึงเรียนมาเพื่อทราบและโปรดอนุมัติ</div>
+    <div class="fmemo-sigs">${sig("ผู้อนุมัติ", c.approver1 || "", "")}${sig("ผู้อนุมัติ", c.approver2 || "", "")}${sig("ผู้ขออนุมัติ", "ผู้ขอ", x.who)}${sig("ผู้ขออนุมัติ", "ผู้ออกเอกสาร", x.issuedBy)}</div>
+    <div class="fmemo-foot">${esc(m.no)} · ออกโดยระบบ ${esc(x.issuedBy || "")} เมื่อ ${esc(fxThDate(x.issuedAt))}</div>
+  </div>`;
+}
+
+const fxFind = (no) => ((FX.data && FX.data.memos) || []).find((m) => m.no === no);
+const fxBadge = (st) => `<span class="badge" style="${FX_STATUS_STYLE[st] || ""}">${esc(st)}</span>`;
+
+function fxCard(r) {
+  const m = r.memo, st = m ? m.status : "", open = !m || st === "ยกเลิก", closedNo = m && st === "ไม่อนุมัติ";
+  const btn = (act, label, key, cls) => `<button type="button" class="btn ${cls || "btn-sec"}" data-fm="${act}" data-key="${esc(key)}">${label}</button>`;
+  const acts = [];
+  if (open) acts.push(btn("issue", "ออก MEMO", r.key, "btn-pri"));
+  if (m && st !== "ยกเลิก") acts.push(btn("view", "ดู / พิมพ์ MEMO", m.no));
+  if (m && st === "รอเซ็น" && isMgr()) acts.push(btn("decide", "ลงผลเซ็น", m.no));
+  if (m && st === "รอเซ็น") acts.push(btn("void", "ยกเลิก MEMO", m.no));
+  const meta = m ? `${esc(m.no)}${st === "ยกเลิก" ? "" : " · ออก " + esc(fxThDate(m.issuedAt)) + " โดย " + esc(m.issuedBy)}` : "";
+  const dec = m && (st === "อนุมัติ" || st === "ไม่อนุมัติ") ? `<div class="text-xs text-slate-600 mt-1">${esc(st)} · ${esc(m.decidedBy)} · ${esc(fxThDate(m.decidedAt))}${m.note ? " · " + esc(m.note) : ""}</div>` : "";
+  const voided = m && st === "ยกเลิก" ? `<div class="text-xs text-slate-500 mt-1">MEMO ${esc(m.no)} ถูกยกเลิก: ${esc(m.note)} — ออกใบใหม่ได้</div>` : "";
+  return `<div class="panel p-4">
+    <div class="flex flex-wrap items-start gap-3 justify-between">
+      <div class="min-w-[14rem] flex-1">
+        <div class="font-bold">${esc(r.machine || "—")}${r.product ? ` <span class="text-slate-500 font-normal">· ${esc(r.product)}</span>` : ""}</div>
+        <div class="text-sm text-slate-600">ขอโดย ${esc(r.who || "—")} · ${esc(fxThDate(String(r.ts).slice(0, 10)))}${r.start ? " · เริ่มใช้ " + esc(fxThDate(r.start)) : ""}</div>
+        <div class="text-sm mt-1">${esc(fxSummary(r))}</div>
+        <div class="text-xs text-slate-500 mt-1">${esc(r.reason)}</div>
+      </div>
+      <div class="text-right">${m && st !== "ยกเลิก" ? fxBadge(st) : fxBadge(closedNo ? st : "ยังไม่ออก MEMO").replace("<span class=\"badge\" style=\"\"", "<span class=\"badge\" style=\"background:#e0e7ff;color:#3730a3\"")}
+        <div class="text-xs text-slate-500 mt-1">${meta}</div></div>
+    </div>
+    ${dec}${voided}
+    <div class="flex flex-wrap gap-2 mt-3">${acts.join("")}</div>
+  </div>`;
+}
+
+const FX_FILTERS = [["all", "ทั้งหมด"], ["none", "ยังไม่ออก MEMO"], ["รอเซ็น", "รอเซ็น"], ["อนุมัติ", "อนุมัติแล้ว"], ["ไม่อนุมัติ", "ไม่อนุมัติ"]];
+const fxPass = (r) => {
+  const st = r.memo && r.memo.status !== "ยกเลิก" ? r.memo.status : "";
+  return FX.filter === "all" || (FX.filter === "none" ? !st : st === FX.filter);
+};
+
+function fxRender() {
+  const d = FX.data;
+  if (!d) return;
+  const sel = $("#fxFilter");
+  if (!sel.options.length) sel.innerHTML = FX_FILTERS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  sel.value = FX.filter;
+  const warn = [];
+  if (d.missing) warn.push("ยังไม่มีชีต “เปลี่ยนสูตร” ในไฟล์นี้ — รัน makeFormulaForm() ใน Apps Script editor หนึ่งครั้งเพื่อสร้างฟอร์มพร้อมชีตคำตอบ หรือผูกคำตอบของฟอร์มเข้ากับแท็บชื่อ “เปลี่ยนสูตร”");
+  else if (d.badCols.length) warn.push("ชีต “เปลี่ยนสูตร” ขาดคอลัมน์: " + d.badCols.join(", ") + " — ชื่อคำถามในฟอร์มต้องตรงกับที่ระบบอ่าน (ใช้ makeFormulaForm() สร้างฟอร์มให้ตรงเสมอ)");
+  const w = $("#fxWarn");
+  w.classList.toggle("hidden", !warn.length);
+  w.textContent = warn.join(" ");
+  const list = d.reqs.filter(fxPass);
+  $("#fxList").innerHTML = list.length ? list.map(fxCard).join("")
+    : `<p class="empty">${d.reqs.length ? "— ไม่มีรายการในตัวกรองนี้ —" : "— ยังไม่มีคำขอ — ให้ช่างกรอกฟอร์มเปลี่ยนสูตร (ลิงก์/QR ตั้งที่ทะเบียนเครื่องจักร) —"}</p>`;
+  const wait = d.memos.filter((m) => m.status === "รอเซ็น").length, pill = $("#navFormulaCount");
+  if (pill) { pill.textContent = wait; pill.classList.toggle("zero", wait === 0); }
+}
+
+async function fxCall(fn, ...args) {
+  if (FX.busy) return false;
+  FX.busy = true;
+  try { FX.data = await gsAuth(fn, ...args); fxRender(); return true; }
+  catch (e) { toast(e.message, false); return false; }
+  finally { FX.busy = false; }
+}
+
+async function openFormulaTab() {
+  if (!isLead()) { showTab("list"); return; }
+  if (!FX.data) $("#fxList").innerHTML = `<p class="empty">กำลังโหลด…</p>`;
+  await fxCall("apiFormulaList");
+}
+
+function fxEnsureFont() {
+  if (!document.getElementById("fxFontLink")) {
+    const l = document.createElement("link");
+    l.id = "fxFontLink"; l.rel = "stylesheet";
+    l.href = "https:\/\/fonts.googleapis.com/css2?family=Prompt:wght@300;400;500&display=swap";
+    document.head.appendChild(l);
+  }
+  return Promise.race([document.fonts.load("400 12pt Prompt").catch(() => {}), new Promise((ok) => setTimeout(ok, 1500))]);
+}
+
+function fxView(no) {
+  const m = fxFind(no);
+  if (!m) return;
+  fxEnsureFont();
+  $("#m2Title").textContent = "MEMO " + m.no;
+  $("#m2Body").innerHTML = `
+    <div class="flex flex-wrap items-center gap-2">${fxBadge(m.status)}<span class="text-sm text-slate-600">ตัวอย่างขนาด A4 — กดพิมพ์แล้วเลือกกระดาษ A4</span>
+      <button type="button" id="fxPrintBtn" class="btn btn-pri ml-auto">🖨 พิมพ์ MEMO</button></div>
+    <div class="fm-sheet">${formulaMemoHtml(m, FX.data.logo)}</div>`;
+  $("#fxPrintBtn").onclick = () => fxPrint(no);
+  $("#modal2").classList.remove("hidden");
+}
+
+async function fxPrint(no) {
+  const m = fxFind(no);
+  if (!m) return;
+  await fxEnsureFont();
+  let root = document.getElementById("memoPrintRoot");
+  if (!root) { root = document.createElement("div"); root.id = "memoPrintRoot"; document.body.appendChild(root); }
+  root.innerHTML = formulaMemoHtml(m, FX.data.logo);
+  const st = document.createElement("style");
+  st.textContent = "@page { size: A4 portrait; margin: 0; }";
+  document.head.appendChild(st);
+  document.body.classList.add("memo-printing");
+  const done = () => { window.removeEventListener("afterprint", done); document.body.classList.remove("memo-printing"); root.innerHTML = ""; st.remove(); };
+  window.addEventListener("afterprint", done);
+  window.print();
+}
+
+function fxDecideForm(no) {
+  const m = fxFind(no);
+  if (!m) return;
+  $("#m2Title").textContent = "ลงผลเซ็น " + m.no;
+  $("#m2Body").innerHTML = `
+    <p class="text-sm text-slate-600">บันทึกผลหลังเอกสารที่พิมพ์ถูกเซ็นแล้ว — ลงแล้วล็อก แก้ไม่ได้ (${esc(m.machine)} · ขอโดย ${esc(m.who)})</p>
+    <div class="flex gap-4">
+      <label class="flex items-center gap-2"><input type="radio" name="fxDecR" value="อนุมัติ" checked> อนุมัติ</label>
+      <label class="flex items-center gap-2"><input type="radio" name="fxDecR" value="ไม่อนุมัติ"> ไม่อนุมัติ</label>
+    </div>
+    <div><label class="lbl" for="fxDecBy">ชื่อผู้ที่เซ็น (ตำแหน่ง)</label><input id="fxDecBy" class="inp" maxlength="80" placeholder="เช่น คุณสมศักดิ์ (ผจก.โรงงาน)"></div>
+    <div><label class="lbl" for="fxDecDate">วันที่เซ็น</label><input id="fxDecDate" class="inp" type="date" value="${esc(FX.data.today)}" min="${esc(m.issuedAt)}" max="${esc(FX.data.today)}"></div>
+    <div><label class="lbl" for="fxDecNote">หมายเหตุ (ไม่อนุมัติต้องใส่เหตุผล)</label><textarea id="fxDecNote" class="inp" rows="2" maxlength="300"></textarea></div>
+    <div class="flex justify-end gap-2"><button type="button" class="btn btn-sec" id="fxDecCancel">ยกเลิก</button><button type="button" class="btn btn-pri" id="fxDecGo">บันทึกผล</button></div>`;
+  $("#fxDecCancel").onclick = closeModal2;
+  $("#fxDecGo").onclick = async () => {
+    const res = document.querySelector('input[name="fxDecR"]:checked').value;
+    if (await fxCall("apiFormulaDecide", no, res, { by: $("#fxDecBy").value, date: $("#fxDecDate").value, note: $("#fxDecNote").value })) { closeModal2(); toast("บันทึกผลเซ็นแล้ว: " + res, true); }
+  };
+  $("#modal2").classList.remove("hidden");
+}
+
+function fxVoidForm(no) {
+  const m = fxFind(no);
+  if (!m) return;
+  $("#m2Title").textContent = "ยกเลิก " + m.no;
+  $("#m2Body").innerHTML = `
+    <p class="text-sm text-slate-600">ยกเลิกได้เฉพาะใบที่ยังรอเซ็น — ยกเลิกแล้วออกใบใหม่ให้คำขอเดิมได้ เลขนี้จะไม่ถูกใช้ซ้ำ</p>
+    <div><label class="lbl" for="fxVoidWhy">เหตุผลที่ยกเลิก</label><textarea id="fxVoidWhy" class="inp" rows="2" maxlength="300"></textarea></div>
+    <div class="flex justify-end gap-2"><button type="button" class="btn btn-sec" id="fxVoidCancel">ไม่ยกเลิก</button><button type="button" class="btn btn-pri" id="fxVoidGo">ยืนยันยกเลิก MEMO</button></div>`;
+  $("#fxVoidCancel").onclick = closeModal2;
+  $("#fxVoidGo").onclick = async () => { if (await fxCall("apiFormulaVoid", no, $("#fxVoidWhy").value)) { closeModal2(); toast("ยกเลิก MEMO แล้ว", true); } };
+  $("#modal2").classList.remove("hidden");
+}
+
+function initFormula() {
+  $("#fxFilter").addEventListener("change", (e) => { FX.filter = e.target.value; fxRender(); });
+  $("#fxRefresh").addEventListener("click", () => fxCall("apiFormulaList"));
+  $("#fxList").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-fm]");
+    if (!b) return;
+    const act = b.dataset.fm, key = b.dataset.key;
+    if (act === "view") fxView(key);
+    else if (act === "decide") fxDecideForm(key);
+    else if (act === "void") fxVoidForm(key);
+    else if (act === "issue") {
+      const r = FX.data.reqs.find((x) => x.key === key);
+      if (!r || !confirm(`ออก MEMO สำหรับ ${r.machine} (ขอโดย ${r.who})?\nระบบจะรันเลขที่ และถ่ายสำเนาข้อมูลตอนนี้ไว้ (แก้ในชีตทีหลังไม่ทำให้เอกสารเปลี่ยน)`)) return;
+      if (await fxCall("apiFormulaIssue", key)) {
+        const mine = FX.data.reqs.find((x) => x.key === key);
+        toast("ออก MEMO แล้ว: " + (mine && mine.memo ? mine.memo.no : ""), true);
+        if (mine && mine.memo) fxView(mine.memo.no);
+      }
+    }
+  });
+}
+
 /* ═══════════ QR ติดหน้าเครื่องจักร ═══════════ */
 function buildQrFilter() {
   const sel = $("#qrFilter");
@@ -7059,6 +7307,7 @@ async function loadPmCalendar() {
   $("#pmKindFilter").innerHTML = `<option value="">ทุกประเภทงาน</option>` +
     kinds.map((x) => `<option>${esc(x)}</option>`).join("");
   if (kinds.includes(keepKind)) $("#pmKindFilter").value = keepKind;
+  pmCtl();
   const kindOpts = kinds.map((x) => `<option>${esc(x)}</option>`).join("");
   $("#pmItemKind").innerHTML = kindOpts;
   $("#ppKind").innerHTML = kindOpts;
@@ -9311,6 +9560,9 @@ const DICT_EN = {
   // ── เมนูและหัวข้อหน้า ──
   "ระบบแจ้งซ่อมบำรุง": "Maintenance System",
   "งานประจำวัน": "Daily Work", "รายงาน": "Reports", "ระบบอื่น": "Other Systems",
+  "เครื่องจักรและความรู้": "Machines & Knowledge", "ภาพรวมและรายงาน": "Overview & Reports", "วิศวกรและคุณภาพ": "Engineering & Quality",
+  "ติดตามสถานะ": "Status", "แจ้งซ่อม": "Request", "เมนู": "Menu", "เมนูลัด": "Quick menu", "การทำงาน": "Actions",
+  "ค้นหาเมนู…": "Search menu…", "ค้นหาเมนู": "Search menu", "ใช้บ่อย": "Frequent", "ไม่พบเมนูที่ตรงกัน": "No matching menu",
   "ติดตามสถานะงาน": "Work Status", "แจ้งซ่อมใหม่": "New Request",
   "เช็คชีตประจำวัน": "Daily Checksheet", "แผน PM": "PM Plan", "งานของฉัน": "My Work",
   "พารามิเตอร์เครื่องจักร": "Machine Parameters", "แนะนำ / ติชม": "Feedback",
@@ -9709,6 +9961,12 @@ const DICT_EN = {
   // ── QR ──
   "สติกเกอร์ QR สำหรับติดหน้าเครื่อง": "QR stickers for machines",
   "กรองตามกลุ่ม": "Filter by group", "ทุกประเภท": "All types",
+  /* เปลี่ยนสูตรผลิต */
+  "เปลี่ยนสูตรผลิต": "Production formula changes",
+  "ช่างกรอกฟอร์มเมื่อเปลี่ยนสูตรหรือปรับอัตราส่วนวัตถุดิบ → กด “ออก MEMO” → พิมพ์ให้ผจก.โรงงานและผู้บริหารเซ็นก่อนผลิต → ลงผลเซ็นที่นี่":
+    "A technician fills in the form when the formula or a material ratio changes → press “Issue MEMO” → print it for the plant manager and executives to sign before production → record the signed result here",
+  "แสดง": "Show",
+  "MEMO ที่ยังรอเซ็น": "MEMOs still waiting for signature",
   /* ป้าย A5 รายเครื่อง (หน้า QR ติดเครื่องจักร) */
   "ป้าย A5 รายเครื่อง": "A5 tags per machine",
   "เลือกเครื่อง แล้วดาวน์โหลดรูป (A5 · 300 dpi) หรือสั่งพิมพ์ A5 ได้เลย — ใช้ค่าที่บันทึกไว้ในทะเบียนเครื่องจักร (ตั้งค่าระบบ › ทะเบียนเครื่องจักร) เช่น ลิงก์ฟอร์มรายเครื่อง และชื่อผู้รับผิดชอบ":
@@ -10158,7 +10416,7 @@ const DICT_EN = {
   "ผู้ดูแล (สถานีช่าง)": "Owner (technician station)",
   "นำเข้าหลายเครื่อง": "Import several machines",
   "ก๊อปจาก Excel/Google Sheets มาวางได้เลย เรียงคอลัมน์ตามนี้ (เว้นว่างได้ ยกเว้นชื่อ):": "Copy from Excel / Google Sheets and paste. Use these columns in order (blanks allowed except the name):",
-  "รหัสเครื่อง · ชื่อเครื่องจักร · ประเภท · อาคาร · ยี่ห้อ/รุ่น · ผู้ให้บริการ · ผู้ดูแล · ชื่อเดิมที่เคยใช้ · ลิงก์ฟอร์มเช็คชีต · ลิงก์ฟอร์มพารามิเตอร์ · ขอบเขตงาน (Utility/Facility) · ผู้รับผิดชอบเครื่อง": "Machine code · Machine name · Type · Building · Brand/model · Service provider · Owner · Former names · Checksheet form link · Parameter form link · Work scope (Utility/Facility) · Responsible person",
+  "รหัสเครื่อง · ชื่อเครื่องจักร · ประเภท · อาคาร · ยี่ห้อ/รุ่น · ผู้ให้บริการ · ผู้ดูแล · ชื่อเดิมที่เคยใช้ · ลิงก์ฟอร์มเช็คชีต · ลิงก์ฟอร์มพารามิเตอร์ · ขอบเขตงาน (Utility/Facility) · ผู้รับผิดชอบเครื่อง · ลิงก์ฟอร์มเปลี่ยนสูตร": "Machine code · Machine name · Type · Building · Brand/model · Service provider · Owner · Former names · Checksheet form link · Parameter form link · Work scope (Utility/Facility) · Responsible person · Formula-change form link",
   "· มีแถวหัวตารางติดมาก็ได้ · เพิ่มเครื่องใหม่อย่างเดียว ไม่ทับของเดิม · ผิดแถวเดียว = ไม่นำเข้าเลย แก้แล้วตรวจใหม่": "· A header row may be included · It only adds new machines and never overwrites existing ones · One bad row means nothing is imported; fix it and check again",
   "ประเภทเริ่มต้น (ใช้เมื่อช่องประเภทว่าง)": "Default type (used when the type is blank)",
   "แถว": "Row",
@@ -10329,6 +10587,8 @@ const DICT_EN = {
   "ลิงก์ฟอร์มเช็คชีตรายวัน (เครื่องนี้)": "Daily checksheet form link (this machine)",
   "ลิงก์ฟอร์มพารามิเตอร์ (เครื่องนี้)": "Parameter form link (this machine)",
   "ผู้รับผิดชอบเครื่องจักร (ชื่อคน)": "Machine responsible people",
+  "ลิงก์ฟอร์มเปลี่ยนสูตร (เครื่องนี้)": "Formula-change form link (this machine)",
+  "QR เปลี่ยนสูตร": "Formula-change QR",
   // ── ขอบเขตงาน Utility / Facility ──
   "ขอบเขตงาน": "Work scope",
   "— เครื่องผลิต (หลัก/รองตามประเภท) —": "— Production machine (primary / secondary by type) —",
@@ -10589,6 +10849,7 @@ function switchLang() {
   renderBell();
   renderTimeline();                   // ชิปตัวกรองประกอบจากจำนวน ตัวแปลเทียบตรงตัวจับไม่ได้
   paintBusyLabels();
+  navRecent();
   renderDashboard();
   paintScopeBars();
   if (typeof guideRelang === "function") guideRelang();      // คู่มือวาดจากข้อมูล ไม่ใช่ข้อความที่ตัวแปลจับได้
@@ -10643,6 +10904,7 @@ const PAGE = {
   mlog:   ["งานเครื่องจักร", "สถานะเดิน/หยุด · เช็คชีตวันนี้ · พารามิเตอร์ · ใบที่ยังค้าง · ไทม์ไลน์ย้อนเหตุการณ์ — กดการ์ดเครื่องเพื่อทำงานทั้งหมดในที่เดียว"],
   qr:     ["QR ติดเครื่องจักร", "พิมพ์สติกเกอร์ติดหน้าเครื่องเพื่อให้สแกนแจ้งซ่อมได้ทันที"],
   iso: ["ติดตาม ISO", "จุดที่ต้องตามตามมาตรฐาน ISO · ดูอย่างเดียว · สำหรับ DCC และผู้ดูแลระบบ"],
+  formula: ["เปลี่ยนสูตรผลิต", "คำขอเปลี่ยนสูตร/ปรับอัตราส่วนวัตถุดิบ · ออก MEMO ให้ผู้บริหารเซ็นก่อนผลิต · หัวหน้างานขึ้นไป"],
   eng: ["งานวิศวกร", "ติดตามงานและไทม์ไลน์ของวิศวกร · เฉพาะวิศวกรและผู้จัดการขึ้นไป"],
   admin: ["ตั้งค่าระบบ", "แก้ค่าในชีตตั้งค่า · สถานะ LINE · เฉพาะผู้ดูแลระบบ"],
   rd: ["งาน R&D", "โปรเจค ตารางงาน ติดตามผลส่ง Lab และเครื่องคำนวณสูตร · สำหรับทีม R&D และผู้บริหาร"],
@@ -10655,7 +10917,7 @@ const PAGE = {
 };
 
 /* ต้องตรงกับคลาส needs-login ใน index.html — กันคนพิมพ์เรียกตรงๆ ตอนเมนูถูกซ่อน */
-const NEED_LOGIN = ["mine", "param", "check", "report", "qr", "pm", "kpi", "mlog", "mtl", "workload", "parts", "manuals", "rd", "iso", "eng", "admin"];
+const NEED_LOGIN = ["mine", "param", "check", "report", "qr", "pm", "kpi", "mlog", "mtl", "workload", "parts", "manuals", "rd", "iso", "eng", "formula", "admin"];
 let currentTab = "list";
 
 /* เมนู "KPI" กับ "Dashboard Summary" ใช้ panel เดียวกัน (#tab-report) ต่างกันแค่โชว์อะไรบ้าง
@@ -10673,14 +10935,80 @@ const MACH_SUB = [
 const panelOf = (name) => (SOLO_SUB[name] ? "report" : name);
 let kpiOnly = false;
 
+/* ═══════════ ลูกเล่นการเคลื่อนไหว (GSAP) ═══════════
+   โหลดจาก cdnjs หลังหน้าแรกขึ้นแล้ว · โหลดไม่ได้ หรือผู้ใช้เปิด reduce-motion = ไม่มีอะไรเกิดขึ้น แอปใช้ได้ปกติ
+   โหมดทีวี (TV_URL) ไม่โหลดและไม่เล่นเลย: ทีวีช้า ใช้ CSS เดิมอย่างเดียว
+   เล่นเฉพาะตอนมีเหตุการณ์ (เปลี่ยนแท็บ · ตัวเลขเปลี่ยน · แจ้งเตือนใหม่) ไม่เล่นทุกครั้งที่วาดใหม่
+   ทุก tween ไม่เกิน 0.4 วิ และมี clearProps · URL เขียน \/\/ เพราะ HtmlService ตัดสายอักขระที่มีสแลชสองตัวติดกัน */
+const GSAP_URL = "https:\/\/cdnjs.cloudflare.com\/ajax\/libs\/gsap\/3.12.5\/gsap.min.js";
+const MOTION = { asked: false, bell: null, nums: {} };
+const motionOn = () => !!(!TV_URL && window.gsap && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches));
+
+function motionLoad() {
+  if (TV_URL || MOTION.asked || window.gsap) return;
+  MOTION.asked = true;
+  setTimeout(() => {
+    const s = document.createElement("script");
+    s.src = GSAP_URL; s.async = true;
+    s.onerror = () => {};
+    document.head.appendChild(s);
+  }, 800);
+}
+
+/** เปลี่ยนแท็บ: เนื้อหาจางเข้า (opacity อย่างเดียว ไม่ใช้ transform กันของที่ position:fixed ข้างในเพี้ยน) */
+function motionTab(entering) {
+  if (!entering || !motionOn()) return;
+  const el = document.querySelector(".tab-panel:not(.hidden)");
+  if (el) gsap.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.2, ease: "power1.out", clearProps: "opacity", overwrite: true });
+}
+
+/** การ์ดสรุป: ตัวเลขนับขึ้นเฉพาะที่เป็นจำนวนเต็มล้วน (ค่ามีหน่วย % ชม. บาท ไม่แตะ) · เริ่มจากค่าก่อนหน้า
+    เลขเดิมไม่เล่นซ้ำ (รีเฟรชข้อมูลแล้วจอไม่กะพริบ) · แถบ kpi-bar ขยายจากซ้ายเฉพาะตอนความกว้างเปลี่ยน */
+function motionCount(root) {
+  if (!root) return;
+  const label = (el) => ((el.parentNode && el.parentNode.querySelector(".stat-label, .kpi-label")) || {}).textContent || "";
+  root.querySelectorAll(".stat-num, .kpi-num").forEach((el) => {
+    const txt = el.textContent.trim();
+    if (!/^\d{1,3}(,\d{3})*$|^\d+$/.test(txt)) return;
+    const key = "n:" + label(el), to = Number(txt.replace(/,/g, ""));
+    const from = MOTION.nums[key] === undefined ? 0 : MOTION.nums[key];
+    MOTION.nums[key] = to;
+    if (!motionOn() || from === to) return;
+    const o = { v: from };
+    gsap.to(o, { v: to, duration: 0.4, ease: "power1.out",
+      onUpdate: () => { el.textContent = Math.round(o.v).toLocaleString("th-TH"); },
+      onComplete: () => { el.textContent = txt; } });
+  });
+  root.querySelectorAll(".kpi").forEach((c) => {
+    const i = c.querySelector(".kpi-bar > i");
+    if (!i) return;
+    const key = "b:" + label(c.querySelector(".kpi-num") || c), w = i.style.width;
+    const seen = MOTION.nums[key]; MOTION.nums[key] = w;
+    if (motionOn() && seen !== w) gsap.fromTo(i, { scaleX: 0, transformOrigin: "left center" }, { scaleX: 1, duration: 0.4, ease: "power2.out", clearProps: "transform,transformOrigin", overwrite: true });
+  });
+}
+
+/** กระดิ่งสั่นเมื่อมีใบ/โน้ตใหม่เข้ามาหลังเปิดหน้า · ฐานตั้งตอนข้อมูลใบงานโหลดเสร็จครั้งแรก (ไม่สั่นตอนเปิดแอป)
+    เตือน R&D (rd:) ไม่สั่น เพราะมาทีหลังข้อมูลใบงานเสมอ */
+function motionBell(unread) {
+  if (!tickets.length) return;
+  const known = MOTION.bell, keys = unread.map((x) => x.key);
+  MOTION.bell = new Set([...(known || []), ...keys]);
+  if (!known || !motionOn() || !keys.some((k) => !known.has(k) && k.indexOf("rd:") !== 0)) return;
+  const b = document.getElementById("bellBtn");
+  if (b) gsap.fromTo(b, { rotation: -16, transformOrigin: "50% 10%" }, { rotation: 0, duration: 0.4, ease: "elastic.out(1, 0.4)", clearProps: "transform,transformOrigin", overwrite: true });
+}
+
 function showTab(name) {
   if (TV_URL && !TV.noPush && name !== currentTab) { try { history.pushState({ tvTab: name }, ""); } catch (_) {} }
   // กดเมนูนี้ตอนยังไม่ล็อกอินก็ยังไม่รู้ว่า "ฉัน" คือใคร ชวนล็อกอินก่อน
   if (NEED_LOGIN.includes(name) && !ME) { openLogin(); name = "list"; }
+  const entering = name !== currentTab;
   currentTab = name;
   const solo = SOLO_SUB[name] || "";
   kpiOnly = name === "kpi";
   $$(".tab-panel").forEach((el) => el.classList.toggle("hidden", el.id !== "tab-" + panelOf(name)));
+  motionTab(entering); motionLoad();
   $("#tab-report").dataset.active = panelOf(name) === "report" ? "1" : "0";
   // เข้าทางเมนูที่มีแท็บย่อยเดียว ให้ซ่อนแถบแท็บย่อย และบังคับอยู่ที่แท็บนั้นเสมอ
   $("#subTabs").hidden = !!solo;
@@ -10700,6 +11028,8 @@ function showTab(name) {
   $("#pageTitle").textContent = title;
   $("#pageSub").textContent = sub;
   toggleSidebar(false);
+  navReveal();
+  bbActive();
   applyLock();
   if (name === "pm") openPmTab();
   if (name === "mine") { renderMine(); loadMinePm(); }
@@ -10708,6 +11038,7 @@ function showTab(name) {
   if (name === "mtl") openMtlTab();
   if (name === "check" && !dailyCheck) loadDailyCheck();
   if (name === "qr") { renderQr(); qrA5Open(); }
+  if (name === "formula") openFormulaTab();
   if (name === "parts") openPartsTab();
   if (name === "manuals") openManualsTab();
   if (name === "rd") openRdTab();
@@ -11460,6 +11791,8 @@ const TAG_KIND = {
            steps: ["สแกน QR", "ตรวจตามรายการ", "กดส่งฟอร์ม"] },
   param: { th: "บันทึกพารามิเตอร์", en: "PROCESS PARAMETER", c1: "#0b5ea8", c2: "#22a6e0", soft: "#e6f2fc", file: "QR-พารามิเตอร์", icon: "gauge",
            steps: ["สแกน QR", "กรอกค่าที่อ่านได้", "กดส่งฟอร์ม"] },
+  formula: { th: "เปลี่ยนสูตรผลิต", en: "FORMULA CHANGE", c1: "#6d28d9", c2: "#a855f7", soft: "#f3e8ff", file: "QR-เปลี่ยนสูตร", icon: "flask",
+             steps: ["สแกน QR", "กรอกวัตถุดิบเดิม → ใหม่", "รอ MEMO อนุมัติก่อนผลิต"] },
 };
 const tagFont = (weight, px) => weight + " " + px + "px 'Noto Sans Thai Looped', system-ui, -apple-system, sans-serif";
 
@@ -11524,6 +11857,12 @@ function tagIcon(g, kind, cx, cy, r) {
     tagRR(g, cx - r * 0.46, cy - r * 0.52, r * 0.92, r * 1.12, r * 0.12); g.stroke();
     tagRR(g, cx - r * 0.22, cy - r * 0.66, r * 0.44, r * 0.2, r * 0.07); g.fill();
     g.beginPath(); g.moveTo(cx - r * 0.24, cy + r * 0.04); g.lineTo(cx - r * 0.06, cy + r * 0.24); g.lineTo(cx + r * 0.28, cy - r * 0.14); g.stroke();
+  } else if (kind === "flask") {                                  /* ขวดทดลอง (สูตรผลิต) */
+    g.beginPath(); g.moveTo(cx - r * 0.16, cy - r * 0.62); g.lineTo(cx + r * 0.16, cy - r * 0.62); g.stroke();
+    g.beginPath(); g.moveTo(cx - r * 0.1, cy - r * 0.62); g.lineTo(cx - r * 0.1, cy - r * 0.1); g.lineTo(cx - r * 0.52, cy + r * 0.5);
+    g.quadraticCurveTo(cx - r * 0.58, cy + r * 0.66, cx - r * 0.4, cy + r * 0.66); g.lineTo(cx + r * 0.4, cy + r * 0.66);
+    g.quadraticCurveTo(cx + r * 0.58, cy + r * 0.66, cx + r * 0.52, cy + r * 0.5); g.lineTo(cx + r * 0.1, cy - r * 0.1); g.lineTo(cx + r * 0.1, cy - r * 0.62); g.stroke();
+    g.beginPath(); g.moveTo(cx - r * 0.34, cy + r * 0.22); g.lineTo(cx + r * 0.34, cy + r * 0.22); g.stroke();
   } else {                                                        /* หน้าปัดวัดค่า */
     g.beginPath(); g.arc(cx, cy + r * 0.18, r * 0.62, Math.PI * 0.9, Math.PI * 2.1); g.stroke();
     for (let k = 0; k <= 4; k++) {
@@ -11574,7 +11913,7 @@ function tagNewCanvas(w, h) { const cv = document.createElement("canvas"); cv.wi
 const tagFooter = (d) => (CONFIG.companyName || "") + "  ·  " + (CONFIG.systemName || "");
 const tagMeta = (d) => [d.location, d.owner ? "ผู้ดูแล " + d.owner : ""].filter(Boolean).join("  ·  ");
 
-/** โปสเตอร์ QR แนวตั้ง A5 — kind = check | param */
+/** โปสเตอร์ QR แนวตั้ง A5 — kind = check | param | formula */
 async function tagDrawPoster(kind, d, url) {
   const K = TAG_KIND[kind], W = TAG_PX.w, H = TAG_PX.h;
   const qr = await tagQrModel(url);
@@ -11767,6 +12106,7 @@ async function admMachTag(kind, png, d, msgId) {
   if (!d.name) { say("ใส่ชื่อเครื่องจักรก่อน", true); return; }
   let url = "";
   if (kind === "check") url = d.checkUrl || CONFIG.formUrl || "";
+  else if (kind === "formula") url = d.formulaUrl || "";
   else if (kind === "param") {
     if (!d.paramUrl && !paramStat) { try { paramStat = await gsAuth("apiParamStatus"); } catch (e) { /* ไม่มีลิงก์กลางก็แจ้งด้านล่าง */ } }
     url = d.paramUrl || paramUrlFor(d.name) || "";
@@ -11774,7 +12114,7 @@ async function admMachTag(kind, png, d, msgId) {
     const base = CONFIG.webAppUrl || location.href;
     url = base + (base.indexOf("?") > -1 ? "&" : "?") + "machine=" + encodeURIComponent(d.code || d.name);
   }
-  if (!url) { say(kind === "check" ? "ยังไม่มีลิงก์ฟอร์มเช็คชีต — วางลิงก์ในช่อง “ลิงก์ฟอร์มเช็คชีตรายวัน” ด้านบน (หรือตั้งลิงก์กลางที่ค่าตั้งต้น)" : "ยังไม่มีลิงก์ฟอร์มพารามิเตอร์ — วางลิงก์ในช่อง “ลิงก์ฟอร์มพารามิเตอร์” ด้านบน", true); return; }
+  if (!url) { say(kind === "check" ? "ยังไม่มีลิงก์ฟอร์มเช็คชีต — วางลิงก์ในช่อง “ลิงก์ฟอร์มเช็คชีตรายวัน” ในทะเบียนเครื่องจักร (หรือตั้งลิงก์กลางที่ค่าตั้งต้น)" : kind === "formula" ? "ยังไม่มีลิงก์ฟอร์มเปลี่ยนสูตร — วางลิงก์ในช่อง “ลิงก์ฟอร์มเปลี่ยนสูตร” ของเครื่องนี้ในทะเบียนเครื่องจักร (ตั้งค่าระบบ › ทะเบียนเครื่องจักร) แล้วกดบันทึก" : "ยังไม่มีลิงก์ฟอร์มพารามิเตอร์ — วางลิงก์ในช่อง “ลิงก์ฟอร์มพารามิเตอร์” ในทะเบียนเครื่องจักร", true); return; }
   if (!/^https?:\/\/\S+$/.test(url)) { say("ลิงก์ต้องขึ้นต้นด้วย https:\/\/ (ไม่มีช่องว่าง)", true); return; }
   say("กำลังสร้างภาพ...");
   try {
@@ -11814,7 +12154,7 @@ async function qrA5Click(kind, png) {
   const m = qrA5List().find((x) => x.name === qrA5Sel);
   if (!m) { qrA5Say("เลือกเครื่องจักรก่อน", true); return; }
   await admMachTag(kind, png, { name: m.name, code: m.code, location: m.location, detail: m.detail, provider: m.provider, owner: m.owner,
-                                checkUrl: m.checkUrl, paramUrl: m.paramUrl, responsible: m.responsible }, "qrA5Msg");
+                                checkUrl: m.checkUrl, paramUrl: m.paramUrl, formulaUrl: m.formulaUrl, responsible: m.responsible }, "qrA5Msg");
 }
 
 /* ผู้รับผิดชอบเครื่อง หลายคน — เก็บในชีตเป็น "ชื่อ1, ชื่อ2" · ในฟอร์มเป็นชิป (ADM.resp) กด × เอาออก · Enter/ปุ่มเพิ่ม/ออกจากช่อง = เพิ่มชื่อที่พิมพ์ค้างอยู่ */
@@ -11853,6 +12193,7 @@ function admMachForm() {
       ${f("admMAlias", "ชื่อเดิมที่เคยใช้ (คั่นด้วย ,)", m ? m.aliases : "", "maxlength=\"300\" placeholder=\"ชื่อที่ช่างเคยพิมพ์ในใบเก่า\"")}
       ${f("admMCheckUrl", "ลิงก์ฟอร์มเช็คชีตรายวัน (เครื่องนี้)", m ? m.checkUrl : "", "maxlength=\"500\" type=\"url\" inputmode=\"url\" placeholder=\"วางลิงก์ Google Form · เว้นว่าง = ใช้ฟอร์มที่ระบบจับคู่ให้เอง\"")}
       ${f("admMParamUrl", "ลิงก์ฟอร์มพารามิเตอร์ (เครื่องนี้)", m ? m.paramUrl : "", "maxlength=\"500\" type=\"url\" inputmode=\"url\" placeholder=\"วางลิงก์ฟอร์ม · เว้นว่าง = ใช้ลิงก์กลางของระบบ\"")}
+      ${f("admMFormulaUrl", "ลิงก์ฟอร์มเปลี่ยนสูตร (เครื่องนี้)", m ? m.formulaUrl : "", "maxlength=\"500\" type=\"url\" inputmode=\"url\" placeholder=\"วางลิงก์ Google Form เปลี่ยนสูตร · เว้นว่างได้\"")}
       <div><label class="lbl" for="admMScope">ขอบเขตงาน</label>
         <select id="admMScope" class="inp">
           <option value=""${m && m.scope ? "" : " selected"}>— เครื่องผลิต (หลัก/รองตามประเภท) —</option>
@@ -11885,7 +12226,7 @@ function admImportPanel() {
   return `<div class="panel p-6 space-y-3" id="admMImpPanel">
     <h2 class="text-lg font-bold">นำเข้าหลายเครื่อง</h2>
     <p class="text-sm text-slate-500 leading-relaxed">ก๊อปจาก Excel/Google Sheets มาวางได้เลย เรียงคอลัมน์ตามนี้ (เว้นว่างได้ ยกเว้นชื่อ):<br>
-      <b>รหัสเครื่อง · ชื่อเครื่องจักร · ประเภท · อาคาร · ยี่ห้อ/รุ่น · ผู้ให้บริการ · ผู้ดูแล · ชื่อเดิมที่เคยใช้ · ลิงก์ฟอร์มเช็คชีต · ลิงก์ฟอร์มพารามิเตอร์ · ขอบเขตงาน (Utility/Facility) · ผู้รับผิดชอบเครื่อง</b> · มีแถวหัวตารางติดมาก็ได้ · เพิ่มเครื่องใหม่อย่างเดียว ไม่ทับของเดิม · ผิดแถวเดียว = ไม่นำเข้าเลย แก้แล้วตรวจใหม่</p>
+      <b>รหัสเครื่อง · ชื่อเครื่องจักร · ประเภท · อาคาร · ยี่ห้อ/รุ่น · ผู้ให้บริการ · ผู้ดูแล · ชื่อเดิมที่เคยใช้ · ลิงก์ฟอร์มเช็คชีต · ลิงก์ฟอร์มพารามิเตอร์ · ขอบเขตงาน (Utility/Facility) · ผู้รับผิดชอบเครื่อง · ลิงก์ฟอร์มเปลี่ยนสูตร</b> · มีแถวหัวตารางติดมาก็ได้ · เพิ่มเครื่องใหม่อย่างเดียว ไม่ทับของเดิม · ผิดแถวเดียว = ไม่นำเข้าเลย แก้แล้วตรวจใหม่</p>
     <div><label class="lbl" for="admMImpGroup">ประเภทเริ่มต้น (ใช้เมื่อช่องประเภทว่าง)</label>
       <select id="admMImpGroup" class="inp" style="max-width:20rem">${M.groups.map((g) => `<option${I.group === g ? " selected" : ""}>${esc(g)}</option>`).join("")}</select></div>
     <textarea id="admMImpText" class="inp" rows="8" placeholder="วางที่นี่…" style="font-family:monospace">${esc(I.text)}</textarea>
@@ -12012,7 +12353,7 @@ async function admMachSave() {
   const ed = ADM.medit, m = ed.mode === "edit" ? ADM.mach.machines[ed.i] : null, msg = $("#adminMsg");
   const p = { mode: ed.mode, orig: m ? m.name : "", name: $("#admMName").value, code: $("#admMCode").value, group: $("#admMGroup").value,
               location: $("#admMLoc").value, detail: $("#admMDetail").value, provider: $("#admMProv").value, owner: $("#admMOwner").value,
-              aliases: $("#admMAlias").value, checkUrl: $("#admMCheckUrl").value, paramUrl: $("#admMParamUrl").value, scope: $("#admMScope").value, responsible: (admRespAdd($("#admMRespIn")?.value), ADM.resp.join(", ")), active: $("#admMActive").checked };
+              aliases: $("#admMAlias").value, checkUrl: $("#admMCheckUrl").value, paramUrl: $("#admMParamUrl").value, formulaUrl: $("#admMFormulaUrl").value, scope: $("#admMScope").value, responsible: (admRespAdd($("#admMRespIn")?.value), ADM.resp.join(", ")), active: $("#admMActive").checked };
   msg.textContent = "กำลังบันทึก…";
   try {
     ADM.mach = await gsAuth("apiAdminSaveMachine", p);
@@ -13040,6 +13381,204 @@ async function handleLogin(e) {
 function toggleSidebar(open) {
   $("#sidebar").classList.toggle("open", open);
   $("#scrim").classList.toggle("hidden", !open);
+}
+
+/* ═══════════ เมนูซ้าย: กลุ่มพับได้ · ค้นหา · ใช้บ่อย ═══════════
+   ปุ่มเมนูทุกตัวยังเป็น .tab-btn[data-tab] เดิม — การซ่อนตามบทบาท/ล็อกอินยังทำที่ปุ่มเหมือนเดิม
+   ส่วนนี้แค่: ซ่อนกลุ่มที่ไม่เหลือปุ่ม, พับ/กางกลุ่ม, กรองด้วยช่องค้นหา, จำเมนูที่กดบ่อย
+   สถานะพับกับตัวนับเก็บใน localStorage ของเครื่องนี้เท่านั้น ไม่ส่งออกไปไหน และไม่มีชื่อคน */
+const NAV_CLOSED_KEY = "mt_navclosed", NAV_FREQ_KEY = "mt_navfreq";
+const NAV_DEF_CLOSED = ["eng", "ext"];     // พับไว้ตอนเปิดครั้งแรก (ใช้น้อยและจำกัดบทบาท) — กลุ่มอื่นกางไว้
+/* คำพ้อง/ชื่อภาษาอังกฤษ ให้พิมพ์ "kpi" "สูตร" "stock" "pm" แล้วเจอ — ชื่อบนปุ่มเองก็ค้นได้อยู่แล้ว */
+const NAV_KW = {
+  list: "status track สถานะ ติดตาม ใบงาน", create: "new request แจ้ง ซ่อม", mine: "my งานฉัน มอบหมาย",
+  pm: "preventive maintenance แผน บำรุง ปฏิทิน", mlog: "machine log เช็ค ตรวจ ประจำวัน พารามิเตอร์ ชีต",
+  mtl: "timeline ย้อน เหตุการณ์ ประวัติ", parts: "knowledge manual คู่มือเครื่อง อะไหล่ ความรู้", qr: "qr ป้าย พิมพ์ สติกเกอร์",
+  report: "dashboard summary สรุป รายงาน", workload: "workload ภาระ ช่าง", kpi: "kpi ตัวชี้วัด",
+  eng: "engineer kaizen โปรเจค วิศวกร", formula: "formula memo สูตร ผลิต", iso: "iso audit เอกสาร", rd: "r&d วิจัย ทดลอง",
+  navPlant: "plant board ผัง โรงงาน", navStock: "stock อะไหล่ เบิก คลัง", navWI: "wi opl fmea เอกสาร",
+};
+let NAVC = {}, navRecentHtml = "", navQueued = false;
+const navKey = (b) => b.dataset.tab || b.id;
+const navOn = (b) => !b.classList.contains("hidden") && !b.classList.contains("tv-nav");
+/* ตั้งคลาสเฉพาะเมื่อค่าเปลี่ยนจริง — ตัวเฝ้าดูคลาสด้านล่างจะได้ไม่เรียกตัวเองวนไม่จบ */
+const navSet = (el, cls, on) => { if (el && el.classList.contains(cls) !== on) el.classList.toggle(cls, on); };
+const navButtons = () => $$("#sidebar .nav-gb > .tab-btn");
+const navIn = (g) => Array.from(g.querySelectorAll(".nav-gb > .tab-btn"));   /* $$ รับตัวเดียว ไม่มี root */
+const navLabel = (b) => (b.querySelector(".grow")?.textContent || "").trim();
+
+function navSync() {
+  navQueued = false;
+  $$("#sidebar .nav-grp").forEach((g) => {
+    const live = navIn(g).filter(navOn);
+    navSet(g, "nav-empty", !live.length);
+    // จุดส้มที่หัวกลุ่มที่พับอยู่ เมื่อมีป้ายตัวเลขค้าง (ไม่นับเครื่องหมายถูกของ Dashboard)
+    navSet(g, "has-alert", live.some((b) => b.querySelector(".nav-pill:not(.zero):not(.hidden):not(#lockBadge)")));
+  });
+  navSet($("#navSearch"), "hidden", navButtons().filter(navOn).length < 6);   // คนแจ้งซ่อมทั่วไปเห็น 2-3 เมนู ไม่ต้องมีช่องค้นหา
+  navRecent();
+  bbSync();
+}
+
+function navApplyGroup(g) {
+  const k = g.dataset.g, closed = k in NAVC ? !!NAVC[k] : NAV_DEF_CLOSED.includes(k);
+  navSet(g, "closed", closed);
+  g.querySelector(".nav-gh")?.setAttribute("aria-expanded", String(!closed));
+}
+
+function navFilter() {
+  const q = ($("#navQ")?.value || "").trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
+  navSet($("#sidebar nav"), "nav-filtering", !!q);
+  let hits = 0;
+  navButtons().forEach((b) => {
+    const hay = (navLabel(b) + " " + navKey(b) + " " + (NAV_KW[navKey(b)] || "")).toLowerCase();
+    const miss = !!q && !words.every((w) => hay.includes(w));
+    navSet(b, "nav-miss", miss);
+    if (!miss && navOn(b)) hits++;
+  });
+  $$("#sidebar .nav-grp").forEach((g) => navSet(g, "nav-miss", !!q && !navIn(g).some((b) => navOn(b) && !b.classList.contains("nav-miss"))));
+  navSet($("#navNone"), "hidden", !q || hits > 0);
+  navRecent();
+}
+
+function navRecent() {
+  const box = $("#navRecent");
+  if (!box) return;
+  let f = {};
+  try { f = JSON.parse(localStorage.getItem(NAV_FREQ_KEY) || "{}") || {}; } catch (_) {}
+  const q = ($("#navQ")?.value || "").trim();
+  // ขึ้นเมื่อกดเมนูนั้นอย่างน้อย 3 ครั้ง — กันชิปโผล่จากการกดมั่วครั้งสองครั้ง
+  const top = q ? [] : navButtons().filter((b) => navOn(b) && b.dataset.tab && (f[b.dataset.tab] || 0) >= 3)
+    .sort((a, b) => f[b.dataset.tab] - f[a.dataset.tab]).slice(0, 3);
+  const html = top.map((b) => `<button type="button" class="nav-chip" data-go="${b.dataset.tab}">${esc(navLabel(b))}</button>`).join("");
+  navSet(box, "hidden", !html);
+  if (html !== navRecentHtml) { navRecentHtml = html; box.innerHTML = html; }
+}
+
+/* เรียกตอนผู้ใช้กดปุ่มในเมนูซ้ายเท่านั้น (ตอนระบบเปิดหน้าเองไม่นับ ไม่งั้น "ติดตามสถานะ" ขึ้นอันดับหนึ่งเสมอ) */
+function navCount(b) {
+  if (!b.closest("#sidebar") || !b.dataset.tab || b.classList.contains("tv-nav")) return;
+  try {
+    const f = JSON.parse(localStorage.getItem(NAV_FREQ_KEY) || "{}") || {};
+    f[b.dataset.tab] = (f[b.dataset.tab] || 0) + 1;
+    const sum = Object.values(f).reduce((a, c) => a + c, 0);
+    if (sum > 200) Object.keys(f).forEach((k) => { f[k] = Math.floor(f[k] / 2); if (!f[k]) delete f[k]; });   // ให้พฤติกรรมช่วงหลังมีน้ำหนักกว่า
+    localStorage.setItem(NAV_FREQ_KEY, JSON.stringify(f));
+  } catch (_) {}
+}
+
+/* เปิดหน้าแล้ว: ล้างคำค้น และกางกลุ่มที่เมนูกำลังใช้อยู่ (ไม่บันทึก — เป็นแค่ให้เห็นว่าอยู่ตรงไหน) */
+function navReveal() {
+  const q = $("#navQ");
+  if (q && q.value) { q.value = ""; navFilter(); }
+  const a = $("#sidebar .nav-gb > .tab-btn.active");
+  const g = a && a.closest(".nav-grp");
+  if (g && g.classList.contains("closed")) { navSet(g, "closed", false); g.querySelector(".nav-gh")?.setAttribute("aria-expanded", "true"); }
+}
+
+/* ═══════════ แถบลัดล่างมือถือ (ชุด C) ═══════════
+   ปุ่มแตะแล้ว "กดปุ่มเดียวกันในเมนูซ้าย" ให้ — ทางไปหน้า/นับใช้บ่อย/สิทธิ์เป็นทางเดียวกับเมนูซ้ายเสมอ
+   งานของฉัน/แผน PM ซ่อนตามปุ่มต้นทาง · ป้ายตัวเลขคัดลอกจากป้ายในเมนูซ้าย */
+const BB_SRC = { mine: "#navMine", pm: "#navPmLate" };
+const bbBtn = (k) => $('#sidebar .nav-gb > [data-tab="' + k + '"]');
+function bbSync() {
+  $$("#bbar .bb[data-bb]").forEach((b) => {
+    const k = b.dataset.bb, src = bbBtn(k);
+    if (k === "mine" || k === "pm") navSet(b, "hidden", !src || src.classList.contains("hidden"));
+  });
+  bbBadges();
+}
+function bbBadges() {
+  Object.keys(BB_SRC).forEach((k) => {
+    const n = $('#bbar [data-bb="' + k + '"] .bb-n'), src = $(BB_SRC[k]);
+    if (!n || !src) return;
+    const on = !src.classList.contains("zero") && src.textContent.trim() !== "" && src.textContent.trim() !== "0";
+    if (n.textContent !== src.textContent.trim()) n.textContent = src.textContent.trim();
+    navSet(n, "hidden", !on);
+  });
+}
+function bbActive() {
+  const a = $("#sidebar .nav-gb > .tab-btn.active"), k = a ? a.dataset.tab : "";
+  $$("#bbar .bb[data-bb]").forEach((b) => navSet(b, "on", b.dataset.bb === k));
+}
+function initBar() {
+  const bar = $("#bbar");
+  if (!bar) return;
+  bar.addEventListener("click", (e) => {
+    const b = e.target.closest(".bb[data-bb]");
+    if (!b) return;
+    if (b.dataset.bb === "menu") { toggleSidebar(true); return; }
+    bbBtn(b.dataset.bb)?.click();
+  });
+  Object.values(BB_SRC).forEach((s) => {
+    const el = $(s);
+    if (el && window.MutationObserver) new MutationObserver(bbBadges).observe(el, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
+  });
+  // คีย์บอร์ดขึ้น = แถบล่างบังช่องกรอก → ซ่อนไว้จนกว่าจะออกจากช่อง
+  const typing = (t) => t && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && !/^(checkbox|radio|button|submit|reset|file|range|color)$/.test(t.type)));
+  document.addEventListener("focusin", (e) => { if (typing(e.target)) document.body.classList.add("kbd-open"); });
+  document.addEventListener("focusout", () => setTimeout(() => { if (!typing(document.activeElement)) document.body.classList.remove("kbd-open"); }, 120));
+  bbSync(); bbActive();
+}
+
+/* ═══════════ หน้าแผน PM: ตัวกรอง + เมนู "การทำงาน" (ชุด D) ═══════════ */
+function pmCtl() {
+  const n = ($("#pmKindFilter")?.value ? 1 : 0) + ($("#pmMachineFilter")?.value ? 1 : 0) + ($("#pmShowSkip")?.checked ? 1 : 0), b = $("#pmFilterN");
+  if (!b) return;
+  if (b.textContent !== String(n)) b.textContent = n;
+  navSet(b, "zero", !n);
+}
+function initPmCtl() {
+  const fb = $("#pmFilterBtn"), fl = $("#pmFilters"), ab = $("#pmActBtn"), am = $("#pmActMenu");
+  if (!fb || !fl || !ab || !am) return;
+  fb.addEventListener("click", () => { const on = !fl.classList.contains("open"); fl.classList.toggle("open", on); fb.setAttribute("aria-expanded", String(on)); });
+  const setAct = (open) => { navSet(am, "hidden", !open); ab.setAttribute("aria-expanded", String(open)); };
+  ab.addEventListener("click", () => setAct(am.classList.contains("hidden")));
+  am.addEventListener("click", (e) => { if (e.target.closest(".btn")) setAct(false); });
+  document.addEventListener("click", (e) => { if (!am.classList.contains("hidden") && !e.target.closest(".pm-actwrap")) setAct(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !am.classList.contains("hidden")) { setAct(false); ab.focus(); } });
+  ["#pmKindFilter", "#pmMachineFilter", "#pmShowSkip"].forEach((s) => $(s).addEventListener("change", pmCtl));
+  pmCtl();
+}
+
+function initNav() {
+  const sb = $("#sidebar");
+  if (!sb || !$("#navQ")) return;
+  try { NAVC = JSON.parse(localStorage.getItem(NAV_CLOSED_KEY) || "{}") || {}; } catch (_) { NAVC = {}; }
+  $$("#sidebar .nav-grp").forEach(navApplyGroup);
+  sb.addEventListener("click", (e) => {
+    const h = e.target.closest(".nav-gh");
+    if (h) {
+      const g = h.closest(".nav-grp"), k = g.dataset.g;
+      NAVC[k] = !g.classList.contains("closed");
+      navApplyGroup(g);
+      try { localStorage.setItem(NAV_CLOSED_KEY, JSON.stringify(NAVC)); } catch (_) {}
+      return;
+    }
+    const c = e.target.closest(".nav-chip");
+    if (c) $('#sidebar [data-tab="' + c.dataset.go + '"]')?.click();
+  });
+  const q = $("#navQ");
+  q.addEventListener("input", navFilter);
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); navButtons().find((b) => navOn(b) && !b.classList.contains("nav-miss"))?.click(); }
+    else if (e.key === "Escape") { e.stopPropagation(); q.value = ""; navFilter(); q.blur(); }
+  });
+  // กด / ที่ไหนก็ได้ (ที่ไม่ได้พิมพ์อยู่) = ไปที่ช่องค้นหาเมนู · บนมือถือเปิดลิ้นชักให้ด้วย
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || TV_URL || $("#navSearch").classList.contains("hidden")) return;
+    const t = e.target;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
+    e.preventDefault();
+    if (window.innerWidth < 768) toggleSidebar(true);
+    q.focus();
+  });
+  // ปุ่มเมนูถูกซ่อน/โชว์ตามบทบาทจากหลายจุด (ล็อกอิน, สิทธิ์ ISO/R&D ที่มาทีหลัง) — เฝ้าดูคลาสทีเดียวแทนการตามเรียกทุกจุด
+  if (window.MutationObserver) {
+    new MutationObserver(() => { if (!navQueued) { navQueued = true; requestAnimationFrame(navSync); } })
+      .observe($("#sidebar nav"), { subtree: true, attributes: true, attributeFilter: ["class"] });
+  }
+  navSync();
 }
 
 /* ═══════════ ไทม์ไลน์ย้อนเหตุการณ์ ═══════════
@@ -14314,10 +14853,11 @@ async function init() {
   $("#checkRefresh").addEventListener("click", loadDailyCheck);
   $("#qrFilter").addEventListener("change", renderQr);
   $("#qrPrint").addEventListener("click", () => window.print());
+  initFormula();
   $("#qrGrid").addEventListener("click", (e) => { const b = e.target.closest("[data-qr-a5]"); if (b) qrA5Pick(b.dataset.qrA5); });
   $("#qrA5Machine").addEventListener("change", (e) => { qrA5Sel = e.target.value; });
   $("#qrA5").addEventListener("click", async (e) => {
-    const b = e.target.closest("button"), id = b ? b.id : "", mt = /^qrT(check|param|tag)(Png|Print)$/.exec(id);
+    const b = e.target.closest("button"), id = b ? b.id : "", mt = /^qrT(check|param|formula|tag)(Png|Print)$/.exec(id);
     if (mt) { await qrA5Click(mt[1], mt[2] === "Png"); return; }
     if (id === "qrA5Reload") { ADM.mach = null; await qrA5Open(); }
   });
@@ -14577,7 +15117,7 @@ async function init() {
     if (c) { mineRange = c.dataset.range; renderMine(); }
   });
 
-  $$("[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  $$("[data-tab]").forEach((b) => b.addEventListener("click", () => { navCount(b); showTab(b.dataset.tab); }));
   $("#burger").addEventListener("click", () => toggleSidebar(!$("#sidebar").classList.contains("open")));
   $("#scrim").addEventListener("click", () => toggleSidebar(false));
   $("#modal").addEventListener("click", (e) => {
@@ -14614,6 +15154,9 @@ async function init() {
   });
 
   initThemeLang();
+  initNav();
+  initBar();
+  initPmCtl();
   bindRd();
   restoreTv();
   restoreKept();

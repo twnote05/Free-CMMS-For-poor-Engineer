@@ -866,6 +866,10 @@ function configDefaults_() {
     ['คำว่าผิดปกติ',      'ผิดปกติ',     'ถ้าผลการตรวจมีคำนี้ ถือว่าเครื่องมีปัญหา'],
     ['ลิงก์ฟอร์มเช็คชีต',  '',            'ลิงก์ Google Form สำหรับให้ช่างกรอกเช็คชีตประจำวัน'],
     ['ลิงก์ฟอร์มพารามิเตอร์', '',        'URL เว็บแอปของระบบบันทึกพารามิเตอร์ - ปุ่ม "บันทึกค่ารอบนี้" พาไปที่นั่น'],
+    ['MEMO ถึง',         'ผจก.โรงงาน และ ฝ่ายบริหาร', 'MEMO เปลี่ยนสูตรผลิต — บรรทัด "ถึง/เรียน"'],
+    ['MEMO สำเนาถึง',    'หัวหน้าแผนกควบคุมคุณภาพ', 'MEMO เปลี่ยนสูตรผลิต — บรรทัด "สำเนาถึง"'],
+    ['MEMO ผู้อนุมัติ 1', 'ผจก.โรงงาน', 'MEMO เปลี่ยนสูตรผลิต — ตำแหน่งใต้ช่องเซ็นผู้อนุมัติคนที่ 1'],
+    ['MEMO ผู้อนุมัติ 2', 'ผู้บริหาร', 'MEMO เปลี่ยนสูตรผลิต — ตำแหน่งใต้ช่องเซ็นผู้อนุมัติคนที่ 2'],
     ['QR เลี้ยงเบียร์ช่าง', '',           'พร้อมเพย์กองกลางช่าง — ใส่เบอร์โทร 10 หลัก / เลขบัตรประชาชน 13 หลัก แล้วระบบสร้าง QR ให้เอง (หรือใส่รูป QR เป็น id ไฟล์ใน Drive / ลิงก์แชร์ / URL ก็ได้)'],
     ['ที่อยู่ Bitcoin เลี้ยงเบียร์', '',  'ที่อยู่ BTC ของกองกลางช่าง — ระบบสร้าง QR ให้เอง เว้นว่าง = ไม่โชว์']
   ];
@@ -1411,6 +1415,8 @@ var MACHINE_SCOPE_COL = 'ขอบเขตงาน';
 /** ชื่อคนที่รับผิดชอบเครื่อง (ต่างจาก "ผู้ดูแล" ที่เป็นสถานีช่าง เช่น EXT/UV) — เห็นเฉพาะหน้าทะเบียนของแอดมิน
     ไม่ใส่ใน machines_() เพราะ machines_() ถูกส่งให้ผู้แจ้งซ่อมที่ไม่ล็อกอินด้วย ไม่ควรเปิดชื่อพนักงานให้คนนอกเห็น */
 var MACHINE_RESP_COL = 'ผู้รับผิดชอบเครื่อง';
+/** ลิงก์ฟอร์มเปลี่ยนสูตรผลิตของเครื่องนี้ — ใช้ทำ QR (เมนู QR ติดเครื่องจักร) เห็นเฉพาะหน้าทะเบียนของแอดมิน ไม่ใส่ใน machines_() */
+var MACHINE_FORMULA_COL = 'ลิงก์ฟอร์มเปลี่ยนสูตร';
 var MACHINE_SCOPES = ['Utility', 'Facility'];
 /** ค่าในชีต -> 'Utility' | 'Facility' | '' (ตัวพิมพ์/ช่องว่างไม่สำคัญ · ค่าแปลก ๆ ถือว่าว่าง ไม่โยน error ตอนอ่าน) */
 function machineScopeOf_(v) {
@@ -8419,7 +8425,7 @@ var MACHINE_COLS = ['ชื่อเครื่องจักร', 'ประ�
 function machineLinkColsEnsure_() {
   var sh = sheet_(SHEET_MACHINES), last = sh.getLastColumn();
   var head = last ? sh.getRange(1, 1, 1, last).getValues()[0].map(function (x) { return String(x).trim(); }) : [];
-  var add = MACHINE_LINK_COLS.concat([MACHINE_SCOPE_COL, MACHINE_RESP_COL]).filter(function (c) { return head.indexOf(c) < 0; });
+  var add = MACHINE_LINK_COLS.concat([MACHINE_SCOPE_COL, MACHINE_RESP_COL, MACHINE_FORMULA_COL]).filter(function (c) { return head.indexOf(c) < 0; });
   add.forEach(function (c, i) { sh.getRange(1, last + 1 + i).setValue(c); });
   if (add.length) SpreadsheetApp.flush();
 }
@@ -8440,7 +8446,8 @@ function machineRows_(T) {
       active: isActive_(r[T.h['ใช้งาน']]), rawActive: r[T.h['ใช้งาน']],
       checkUrl: String(r[T.h[MACHINE_LINK_COLS[0]]] || '').trim(), paramUrl: String(r[T.h[MACHINE_LINK_COLS[1]]] || '').trim(),
       scope: machineScopeOf_(r[T.h[MACHINE_SCOPE_COL]]),
-      responsible: String(r[T.h[MACHINE_RESP_COL]] || '').trim()
+      responsible: String(r[T.h[MACHINE_RESP_COL]] || '').trim(),
+      formulaUrl: String(r[T.h[MACHINE_FORMULA_COL]] || '').trim()
     });
   }
   out.forEach(function (m) { m.dup = count[m.name.toLowerCase()] > 1; });
@@ -8484,7 +8491,7 @@ function machineClean_(p) {
   var o = { name: txt(p.name, 'ชื่อเครื่อง', 80), code: txt(p.code, 'รหัสเครื่อง', 30), group: txt(p.group, 'ประเภท', 40),
             location: txt(p.location, 'อาคาร', 40), detail: txt(p.detail, 'ยี่ห้อ/รุ่น', 80), provider: txt(p.provider, 'ผู้ให้บริการ', 80),
             owner: txt(p.owner, 'ผู้ดูแล', 40), responsible: '', aliases: [],
-            checkUrl: link(p.checkUrl, 'ลิงก์ฟอร์มเช็คชีต'), paramUrl: link(p.paramUrl, 'ลิงก์ฟอร์มพารามิเตอร์'), scope: '' };
+            checkUrl: link(p.checkUrl, 'ลิงก์ฟอร์มเช็คชีต'), paramUrl: link(p.paramUrl, 'ลิงก์ฟอร์มพารามิเตอร์'), formulaUrl: link(p.formulaUrl, 'ลิงก์ฟอร์มเปลี่ยนสูตร'), scope: '' };
   /* ผู้รับผิดชอบเครื่อง: หลายคนได้ (ไลน์ผลิตหนึ่งมีช่างหลายคน) — คั่นด้วย , ; หรือขึ้นบรรทัดใหม่ · เก็บในช่องเดียวเป็น "ชื่อ1, ชื่อ2"
      ชื่อซ้ำ (ไม่สนตัวพิมพ์) ถูกยุบ · คนละไม่เกิน 40 ตัวอักษร · ไม่เกิน 12 คนต่อเครื่อง */
   var seenR = {}, resp = [];
@@ -8556,6 +8563,7 @@ function machineRowValues_(T, o, active) {
   row[T.h[MACHINE_LINK_COLS[1]]] = o.paramUrl || '';
   row[T.h[MACHINE_SCOPE_COL]] = o.scope || '';
   row[T.h[MACHINE_RESP_COL]] = deFormula_(o.responsible || '');
+  row[T.h[MACHINE_FORMULA_COL]] = o.formulaUrl || '';
   return row;
 }
 
@@ -8592,7 +8600,7 @@ function apiAdminSaveMachine(token, p) {
       var v = machineRowValues_(T, o, p.active);
       var old = { 'ชื่อเครื่องจักร': cur.name, 'ประเภท': cur.group, 'อาคาร': cur.location, 'ยี่ห้อ/รุ่น': cur.detail,
                   'ผู้ให้บริการ': cur.provider, 'ผู้ดูแล': cur.owner, 'ชื่อเดิมที่เคยใช้': cur.aliases,
-                  'ลิงก์ฟอร์มเช็คชีต': cur.checkUrl, 'ลิงก์ฟอร์มพารามิเตอร์': cur.paramUrl, 'ขอบเขตงาน': cur.scope, 'ผู้รับผิดชอบเครื่อง': cur.responsible };
+                  'ลิงก์ฟอร์มเช็คชีต': cur.checkUrl, 'ลิงก์ฟอร์มพารามิเตอร์': cur.paramUrl, 'ขอบเขตงาน': cur.scope, 'ผู้รับผิดชอบเครื่อง': cur.responsible, 'ลิงก์ฟอร์มเปลี่ยนสูตร': cur.formulaUrl };
       Object.keys(old).forEach(function (col) {
         var nv = v[T.h[col]];
         if (String(old[col]) === String(nv)) return;
@@ -8681,8 +8689,8 @@ function apiAdminImportMachines(token, rows, opts) {
       var res = { name: '', ok: false, msg: '' };
       try {
         if (!Array.isArray(r)) throw new Error('รูปแบบแถวไม่ถูกต้อง');
-        if (r.length > 12) throw new Error('มี ' + r.length + ' คอลัมน์ (ต้องไม่เกิน 12: รหัส · ชื่อ · ประเภท · อาคาร · ยี่ห้อ/รุ่น · ผู้ให้บริการ · ผู้ดูแล · ชื่อเดิม · ลิงก์ฟอร์มเช็คชีต · ลิงก์ฟอร์มพารามิเตอร์ · ขอบเขตงาน · ผู้รับผิดชอบเครื่อง)');
-        var o = machineClean_({ code: r[0], name: r[1], group: r[2] || def, location: r[3], detail: r[4], provider: r[5], owner: r[6], aliases: r[7], checkUrl: r[8], paramUrl: r[9], scope: r[10], responsible: r[11] });
+        if (r.length > 13) throw new Error('มี ' + r.length + ' คอลัมน์ (ต้องไม่เกิน 13: รหัส · ชื่อ · ประเภท · อาคาร · ยี่ห้อ/รุ่น · ผู้ให้บริการ · ผู้ดูแล · ชื่อเดิม · ลิงก์ฟอร์มเช็คชีต · ลิงก์ฟอร์มพารามิเตอร์ · ขอบเขตงาน · ผู้รับผิดชอบเครื่อง · ลิงก์ฟอร์มเปลี่ยนสูตร)');
+        var o = machineClean_({ code: r[0], name: r[1], group: r[2] || def, location: r[3], detail: r[4], provider: r[5], owner: r[6], aliases: r[7], checkUrl: r[8], paramUrl: r[9], scope: r[10], responsible: r[11], formulaUrl: r[12] });
         res.name = o.name;
         machineGroupCheck_(o.group, groups);
         machineClash_(taken, o);

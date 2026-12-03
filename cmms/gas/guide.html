@@ -207,6 +207,19 @@ const GUIDE = [
     tips: ["ลิงก์เว็บแอปเปลี่ยนทุกครั้งที่สร้าง deployment ใหม่ สติกเกอร์ที่ติดไปแล้วอาจชี้ลิงก์เก่า ควรตรวจและพิมพ์ใหม่หลังเปลี่ยน", "รหัสเครื่องตั้งแล้วแก้ไม่ได้ (เพราะสติกเกอร์อ้างอยู่) เพิ่มหรือแก้ที่ ตั้งค่าระบบ › ทะเบียนเครื่องจักร", "ต้องต่ออินเทอร์เน็ตตอนเปิดหน้านี้ เพราะตัวสร้าง QR โหลดจากเน็ต"]
   },
   {
+    id: "formula", title: "เปลี่ยนสูตรผลิต", roles: ["lead", "eng", "admin"],
+    intro: "บันทึกการเปลี่ยนสูตรหรือปรับอัตราส่วนวัตถุดิบของเครื่อง (เช่น Hot & Cold mixer) แล้วออกเอกสาร MEMO ขนาด A4 ให้ผจก.โรงงานและผู้บริหารเซ็นรับทราบและอนุมัติก่อนผลิต ช่างกรอก Google Form ส่วนหน้านี้อ่านคำตอบมาออกเอกสารและเก็บสถานะการเซ็น",
+    items: [
+      ["ฟอร์มกรอก", "ช่างสแกน QR หน้าเครื่อง (ทำที่เมนู QR ติดเครื่องจักร › ป้าย A5 รายเครื่อง › QR เปลี่ยนสูตร) หรือเปิดลิงก์ฟอร์ม แล้วกรอก เครื่อง · ผู้ขอ · หน่วย · วัตถุดิบที่เปลี่ยน (สูงสุด 6 รายการ เดิม → ใหม่) · เหตุผล · ลิงก์ฟอร์มวางที่ ตั้งค่าระบบ › ทะเบียนเครื่องจักร ช่อง ‘ลิงก์ฟอร์มเปลี่ยนสูตร’"],
+      ["ออก MEMO", "กด ‘ออก MEMO’ ที่คำขอ ระบบรันเลขที่ MEMO-สูตร-ปี พ.ศ. 2 หลัก-ลำดับ และถ่ายสำเนาข้อมูลตอนนั้นไว้ ถ้ามีคนแก้ชีตคำตอบทีหลัง เอกสารที่ออกไปแล้วไม่เปลี่ยน"],
+      ["พิมพ์ MEMO", "ปุ่ม ‘ดู / พิมพ์ MEMO’ เปิดตัวอย่าง A4 มีหัวกระดาษบริษัท เรื่อง ถึง สำเนาถึง วันที่ ตารางสูตรเดิมเทียบสูตรใหม่ และช่องเซ็น 4 ช่อง (ผู้อนุมัติ 2 · ผู้ขออนุมัติ 2) กดพิมพ์แล้วเลือกกระดาษ A4"],
+      ["ลงผลเซ็น", "ผู้จัดการ/แอดมินกด ‘ลงผลเซ็น’ หลังเอกสารเซ็นเสร็จ เลือก อนุมัติ หรือ ไม่อนุมัติ ใส่ชื่อผู้ที่เซ็นและวันที่เซ็น (ไม่อนุมัติต้องใส่เหตุผล) ลงแล้วล็อก แก้ไม่ได้"],
+      ["ยกเลิก MEMO", "ใบที่ยังรอเซ็นยกเลิกได้ (ต้องใส่เหตุผล) แล้วออกใบใหม่ได้ เลขเดิมไม่ถูกใช้ซ้ำ ใบที่ลงผลแล้วยกเลิกไม่ได้"],
+      ["ข้อความหัวเอกสาร", "ถึง/เรียน · สำเนาถึง · ตำแหน่งใต้ช่องเซ็นผู้อนุมัติ แก้ที่ ตั้งค่าระบบ ค่าที่ขึ้นต้นว่า ‘MEMO’ ค่าถูกถ่ายลงใบตอนออก MEMO"]
+    ],
+    tips: ["ต้องมีชีต ‘เปลี่ยนสูตร’ ในไฟล์นี้ — สร้างฟอร์มพร้อมชีตคำตอบด้วยการรัน makeFormulaForm() ใน Apps Script editor ครั้งเดียว", "ระบบบันทึกผลเซ็นที่ลงไว้เท่านั้น ไม่ได้ห้ามเดินเครื่องเอง — เอกสารที่เซ็นแล้วต้องถึงหน้างานก่อนเปลี่ยนสูตรจริง"]
+  },
+  {
     id: "feedback", title: "แนะนำ / ติชม และเลี้ยงเบียร์ช่าง", roles: ["pub", "tech", "lead", "eng", "admin"],
     intro: "ช่องทางบอกฝ่ายวิศวกรรมและซ่อมบำรุงว่าอะไรดีหรือควรปรับ สำหรับเรื่องที่ไม่ผูกกับใบใดใบหนึ่ง ไม่ต้องล็อกอิน",
     items: [
@@ -961,6 +974,40 @@ const GUIDE_EN = {
    "The web app link changes every time a new deployment is created. Stickers already attached may point to the old link, so check them and reprint after a change.",
    "A machine code cannot be edited once set (stickers refer to it). Add or edit machines at System Settings › Machine registry.",
    "You must be online when you open this page, because the QR generator loads from the internet."
+  ]
+ },
+ "formula": {
+  "title": "Production formula changes",
+  "intro": "Record a formula change or a raw-material ratio adjustment for a machine (for example the Hot & Cold mixer) and print an A4 MEMO for the plant manager and executives to sign before production. Technicians fill in a Google Form; this page reads the answers, issues the document and keeps the signing status.",
+  "items": [
+   [
+    "The form",
+    "Technicians scan the QR on the machine (made at QR on machines › A5 tags per machine › formula-change QR) or open the form link, then enter the machine, requester, unit, the materials that changed (up to 6 lines, old → new) and the reason. The form link goes in System settings › Machine registry, field \"Formula-change form link\"."
+   ],
+   [
+    "Issue a MEMO",
+    "Press \"Issue MEMO\" on a request. The system assigns MEMO-formula-<2-digit Buddhist year>-<sequence> and copies the data at that moment, so a MEMO that has been issued does not change if someone edits the response sheet later."
+   ],
+   [
+    "Print the MEMO",
+    "\"View / print MEMO\" opens an A4 preview with the company header, subject, to, cc, date, an old-versus-new formula table and four signature boxes (2 approvers, 2 requesters). Press print and choose A4 paper."
+   ],
+   [
+    "Record the signed result",
+    "After the paper is signed, a manager or admin presses \"Record result\", chooses Approved or Not approved, and enters who signed and the date (a reason is required when not approved). Once recorded it is locked."
+   ],
+   [
+    "Cancel a MEMO",
+    "A MEMO that is still waiting for signature can be cancelled (a reason is required) and issued again. The old number is never reused. A MEMO with a recorded result cannot be cancelled."
+   ],
+   [
+    "Header wording",
+    "To / cc and the titles under the approver boxes are edited in System settings, in the values starting with \"MEMO\". The values are copied onto the MEMO when it is issued."
+   ]
+  ],
+  "tips": [
+   "The sheet \"เปลี่ยนสูตร\" must exist in this file. Run makeFormulaForm() once in the Apps Script editor to create the form together with its response sheet.",
+   "The system only stores the signed result you record. It does not stop the machine by itself, so the signed paper must reach the floor before the formula is actually changed."
   ]
  },
  "feedback": {

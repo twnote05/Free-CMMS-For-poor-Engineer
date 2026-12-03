@@ -65,101 +65,118 @@ document.addEventListener("DOMContentLoaded", function () {
   </div>
 
   <nav class="px-3 space-y-1">
-    <p class="nav-head">งานประจำวัน</p>
-    <button type="button" class="tab-btn tv-nav" data-tab="tv">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span class="grow text-left">แดชบอร์ดทีวี</span>
-    </button>
-    <button type="button" class="tab-btn" data-tab="list">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6v3H9z"/><path d="M15 5h2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h2"/><path d="M9 12h6M9 16h4"/></svg><span class="grow text-left">ติดตามสถานะงาน</span>
-      <span id="navCountOpen" class="nav-pill zero" title="งานที่ยังไม่ปิด">0</span>
-    </button>
-    <button type="button" class="tab-btn" data-tab="create">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4H7a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-7"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L13 13l-4 1 1-4z"/></svg><span class="grow text-left">แจ้งซ่อมใหม่</span>
-    </button>
-    
-    <!-- ขึ้นเฉพาะคนที่ล็อกอินแล้ว เพราะต้องรู้ว่า "ฉัน" คือใครถึงจะกรองงานได้ -->
-    <button type="button" id="navPmBtn" class="tab-btn needs-login hidden" data-tab="pm">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><path d="M8 14h2M14 14h2M8 17.5h2"/></svg><span class="grow text-left">แผน PM</span>
-      <span id="navPmLate" class="nav-pill zero" style="background:#dc2626" title="เลยกำหนดแล้ว">0</span>
-      <span id="navPmPend" class="nav-pill zero" style="background:#ea580c" title="คำขอเลื่อนแผน PM ที่รอผู้จัดการอนุมัติ">0</span>
-    </button>
-
-    <button type="button" id="navMineBtn" class="tab-btn needs-login hidden" data-tab="mine">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9.5h17v9a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M9 9.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v3.5"/><path d="M3.5 14h17"/></svg><span class="grow text-left">งานของฉัน</span>
-      <span id="navMine" class="nav-pill zero" style="background:#7c3aed" title="งานที่มอบหมายให้ฉันและยังไม่เสร็จ">0</span>
-    </button>
-
-    <button type="button" class="tab-btn needs-login" data-tab="mlog">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M8 9.5h8M8 13h5"/><circle cx="17.5" cy="13" r="1.2"/></svg><span class="grow text-left">งานเครื่องจักร</span>
-      <span id="navCheck" class="nav-pill zero" style="background:#0369a1" title="เครื่องที่ยังไม่ตรวจวันนี้">0</span>
-    </button>
-
-    <button type="button" class="tab-btn needs-login" data-tab="mtl">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18"/><circle cx="7" cy="12" r="2.2"/><circle cx="14" cy="12" r="2.2"/><path d="M7 9.8V5.5M14 14.2v4.3M19 12v-2.5"/></svg><span class="grow text-left">ไทม์ไลน์เครื่องจักร</span>
-    </button>
-
-    <button type="button" class="tab-btn needs-login" data-tab="parts">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v3.5M12 17v3.5M3.5 12H7M17 12h3.5M6 6l2.4 2.4M15.6 15.6L18 18M18 6l-2.4 2.4M8.4 15.6L6 18"/></svg><span class="grow text-left">ความรู้ช่าง</span>
-    </button>
-
-    <button type="button" class="tab-btn hidden" id="navIso" data-tab="iso">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 8.2-8 9-4.8-.8-8-4.5-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span class="grow text-left">ติดตาม ISO</span>
-    </button>
-
-    <button type="button" class="tab-btn hidden" id="navRd" data-tab="rd">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6"/><path d="M10 3v6L5 19a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 19l-5-10V3"/><path d="M7.5 15h9"/></svg><span class="grow text-left">งาน R&amp;D</span>
-    </button>
-
-    <button type="button" class="tab-btn hidden" id="navEng" data-tab="eng">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h10M4 12h14M4 19h8"/><circle cx="18" cy="5" r="1.5"/><circle cx="21" cy="19" r="1.5"/></svg><span class="grow text-left">งานวิศวกร</span><span id="navEngCount" class="nav-pill zero" style="background:#6d28d9" title="Kaizen: โปรเจคที่ค้างวัดหรือรอยืนยัน">0</span>
-    </button>
-
-    <button type="button" class="tab-btn hidden" id="navAdmin" data-tab="admin">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="grow text-left">ตั้งค่าระบบ</span>
-    </button>
-
-    <button type="button" class="tab-btn" data-tab="feedback">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12.5c0 3.9-3.8 7-8.5 7-1 0-2-.1-2.9-.4L4 21l1.4-3.6A6.6 6.6 0 0 1 3.5 12.5c0-3.9 3.8-7 8.5-7s8.5 3.1 8.5 7z"/></svg><span class="grow text-left">แนะนำ / ติชม</span>
-    </button>
-
-    <button type="button" class="tab-btn" data-tab="guide">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M9 8h6M9 11.5h4"/></svg><span class="grow text-left">คู่มือการใช้งาน</span>
-    </button>
-
-    
-    <p class="nav-head needs-login">รายงาน</p>
-    <button type="button" class="tab-btn needs-login" data-tab="report">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><rect x="6" y="11" width="3.2" height="6"/><rect x="12" y="6" width="3.2" height="11"/><rect x="17.5" y="14" width="2.5" height="3"/></svg><span class="grow text-left">Dashboard Summary</span>
-      <span id="lockBadge" class="hidden nav-pill" style="background:#16a34a" title="เข้าสู่ระบบแล้ว">✓</span>
-    </button>
-    <button type="button" id="navWorkload" class="tab-btn needs-login" data-tab="workload">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0"/><path d="M17 11h4M17 15h4M17 19h2.5"/></svg><span class="grow text-left">ภาระงานช่าง</span>
-      <span id="navWlOpen" class="nav-pill zero" style="background:#ea580c" title="งานที่ยังไม่ปิดทั้งระบบ">0</span>
-    </button>
-    <button type="button" class="tab-btn needs-login" data-tab="kpi">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg><span class="grow text-left">KPI</span>
-    </button>
-        <button type="button" class="tab-btn needs-login" data-tab="qr">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><path d="M13.5 13.5h3v3h-3zM17.5 17.5h3v3h-3z"/></svg><span class="grow text-left">QR ติดเครื่องจักร</span>
-    </button>
-
-    <p id="navExtHead" class="nav-head needs-login hidden">ระบบอื่น</p>
-    <!-- ไม่มี needs-login เพราะผังโรงงานเปิดดูได้โดยไม่ต้องล็อกอิน -->
-    <a id="navPlant" href="#" target="_blank" rel="noopener"
-       class="tab-btn hidden" title="เปิดกระดานสถานะเครื่องจักรทั้งโรงงานในแท็บใหม่">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20.5h18"/><path d="M5 20.5V9.5l5-3v14"/><path d="M10 11.5l6-3.5v12.5"/><path d="M13.5 13.5h.01M13.5 16.5h.01M7.5 13.5h.01M7.5 16.5h.01"/></svg><span class="grow text-left">ผังโรงงาน</span>
-      <span class="text-slate-500 text-xs" aria-hidden="true">↗</span>
-    </a>
-    <a id="navStock" href="#" target="_blank" rel="noopener"
-       class="tab-btn needs-login hidden" title="เปิดระบบเบิก-รับ-นับอะไหล่ในแท็บใหม่">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 8.2v7.6a1.5 1.5 0 0 1-.8 1.3l-7 3.6a1.5 1.5 0 0 1-1.4 0l-7-3.6a1.5 1.5 0 0 1-.8-1.3V8.2"/><path d="M3.9 7.4l7.4-3.6a1.5 1.5 0 0 1 1.4 0l7.4 3.6-8.1 4z"/><path d="M12 11.4V20"/></svg><span class="grow text-left">ระบบ Stock อะไหล่</span>
-      <span class="text-slate-500 text-xs" aria-hidden="true">↗</span>
-    </a>
-    <a id="navWI" href="#" target="_blank" rel="noopener"
-       class="tab-btn needs-login hidden" title="เปิดโปรแกรมสร้าง WI / OPL / FMEA ในแท็บใหม่">
-      <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5H7a1.5 1.5 0 0 0-1.5 1.5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3.5V8h4.5"/><path d="M8.5 12.5h7M8.5 16h4.5"/></svg><span class="grow text-left">สร้างเอกสาร WI</span>
-      <span class="text-slate-500 text-xs" aria-hidden="true">↗</span>
-    </a>
+    <!-- ค้นหาเมนู + ใช้บ่อย: ซ่อนเองเมื่อเมนูที่เห็นน้อยกว่า 6 รายการ (คนแจ้งซ่อมทั่วไปมีแค่ 2-3) -->
+    <div id="navSearch" class="nav-search hidden">
+      <input id="navQ" type="text" placeholder="ค้นหาเมนู…" aria-label="ค้นหาเมนู" autocomplete="off" enterkeyhint="go"><kbd aria-hidden="true">/</kbd>
+    </div>
+    <div id="navRecent" class="nav-recent hidden" aria-label="ใช้บ่อย"></div>
+    <p id="navNone" class="nav-none hidden">ไม่พบเมนูที่ตรงกัน</p>
+    <div class="nav-grp" data-g="daily">
+      <button type="button" class="nav-head nav-gh" data-g="daily" aria-expanded="true" aria-controls="navg-daily"><span>งานประจำวัน</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div class="nav-gb" id="navg-daily">
+      <button type="button" class="tab-btn tv-nav" data-tab="tv">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span class="grow text-left">แดชบอร์ดทีวี</span>
+        </button>
+      <button type="button" class="tab-btn" data-tab="list">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6v3H9z"/><path d="M15 5h2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h2"/><path d="M9 12h6M9 16h4"/></svg><span class="grow text-left">ติดตามสถานะงาน</span>
+        <span id="navCountOpen" class="nav-pill zero" title="งานที่ยังไม่ปิด">0</span>
+        </button>
+      <button type="button" class="tab-btn" data-tab="create">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4H7a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-7"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L13 13l-4 1 1-4z"/></svg><span class="grow text-left">แจ้งซ่อมใหม่</span>
+        </button>
+      <button type="button" id="navPmBtn" class="tab-btn needs-login hidden" data-tab="pm">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><path d="M8 14h2M14 14h2M8 17.5h2"/></svg><span class="grow text-left">แผน PM</span>
+        <span id="navPmLate" class="nav-pill zero" style="background:#dc2626" title="เลยกำหนดแล้ว">0</span>
+        <span id="navPmPend" class="nav-pill zero" style="background:#ea580c" title="คำขอเลื่อนแผน PM ที่รอผู้จัดการอนุมัติ">0</span>
+        </button>
+      <button type="button" id="navMineBtn" class="tab-btn needs-login hidden" data-tab="mine">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9.5h17v9a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M9 9.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v3.5"/><path d="M3.5 14h17"/></svg><span class="grow text-left">งานของฉัน</span>
+        <span id="navMine" class="nav-pill zero" style="background:#7c3aed" title="งานที่มอบหมายให้ฉันและยังไม่เสร็จ">0</span>
+        </button>
+      </div>
+    </div>
+    <div class="nav-grp" data-g="mach">
+      <button type="button" class="nav-head nav-gh" data-g="mach" aria-expanded="true" aria-controls="navg-mach"><span>เครื่องจักรและความรู้</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div class="nav-gb" id="navg-mach">
+      <button type="button" class="tab-btn needs-login" data-tab="mlog">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M8 9.5h8M8 13h5"/><circle cx="17.5" cy="13" r="1.2"/></svg><span class="grow text-left">งานเครื่องจักร</span>
+        <span id="navCheck" class="nav-pill zero" style="background:#0369a1" title="เครื่องที่ยังไม่ตรวจวันนี้">0</span>
+        </button>
+      <button type="button" class="tab-btn needs-login" data-tab="mtl">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18"/><circle cx="7" cy="12" r="2.2"/><circle cx="14" cy="12" r="2.2"/><path d="M7 9.8V5.5M14 14.2v4.3M19 12v-2.5"/></svg><span class="grow text-left">ไทม์ไลน์เครื่องจักร</span>
+        </button>
+      <button type="button" class="tab-btn needs-login" data-tab="parts">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v3.5M12 17v3.5M3.5 12H7M17 12h3.5M6 6l2.4 2.4M15.6 15.6L18 18M18 6l-2.4 2.4M8.4 15.6L6 18"/></svg><span class="grow text-left">ความรู้ช่าง</span>
+        </button>
+      <button type="button" class="tab-btn needs-login" data-tab="qr">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><path d="M13.5 13.5h3v3h-3zM17.5 17.5h3v3h-3z"/></svg><span class="grow text-left">QR ติดเครื่องจักร</span>
+        </button>
+      </div>
+    </div>
+    <div class="nav-grp" data-g="report">
+      <button type="button" class="nav-head nav-gh" data-g="report" aria-expanded="true" aria-controls="navg-report"><span>ภาพรวมและรายงาน</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div class="nav-gb" id="navg-report">
+      <button type="button" class="tab-btn needs-login" data-tab="report">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><rect x="6" y="11" width="3.2" height="6"/><rect x="12" y="6" width="3.2" height="11"/><rect x="17.5" y="14" width="2.5" height="3"/></svg><span class="grow text-left">Dashboard Summary</span>
+        <span id="lockBadge" class="hidden nav-pill" style="background:#16a34a" title="เข้าสู่ระบบแล้ว">✓</span>
+        </button>
+      <button type="button" id="navWorkload" class="tab-btn needs-login" data-tab="workload">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0"/><path d="M17 11h4M17 15h4M17 19h2.5"/></svg><span class="grow text-left">ภาระงานช่าง</span>
+        <span id="navWlOpen" class="nav-pill zero" style="background:#ea580c" title="งานที่ยังไม่ปิดทั้งระบบ">0</span>
+        </button>
+      <button type="button" class="tab-btn needs-login" data-tab="kpi">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg><span class="grow text-left">KPI</span>
+        </button>
+      </div>
+    </div>
+    <div class="nav-grp" data-g="eng">
+      <button type="button" class="nav-head nav-gh" data-g="eng" aria-expanded="true" aria-controls="navg-eng"><span>วิศวกรและคุณภาพ</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div class="nav-gb" id="navg-eng">
+      <button type="button" class="tab-btn hidden" id="navEng" data-tab="eng">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h10M4 12h14M4 19h8"/><circle cx="18" cy="5" r="1.5"/><circle cx="21" cy="19" r="1.5"/></svg><span class="grow text-left">งานวิศวกร</span><span id="navEngCount" class="nav-pill zero" style="background:#6d28d9" title="Kaizen: โปรเจคที่ค้างวัดหรือรอยืนยัน">0</span>
+        </button>
+      <button type="button" class="tab-btn hidden" id="navFormula" data-tab="formula">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6"/><path d="M10 3v6L5 19a1.5 1.5 0 0 0 1.4 2h11.2a1.5 1.5 0 0 0 1.4-2L14 9V3"/><path d="M8 15h8"/></svg><span class="grow text-left">เปลี่ยนสูตรผลิต</span><span id="navFormulaCount" class="nav-pill zero" style="background:#0d9488" title="MEMO ที่ยังรอเซ็น">0</span>
+        </button>
+      <button type="button" class="tab-btn hidden" id="navIso" data-tab="iso">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 8.2-8 9-4.8-.8-8-4.5-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span class="grow text-left">ติดตาม ISO</span>
+        </button>
+      <button type="button" class="tab-btn hidden" id="navRd" data-tab="rd">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6"/><path d="M10 3v6L5 19a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 19l-5-10V3"/><path d="M7.5 15h9"/></svg><span class="grow text-left">งาน R&amp;D</span>
+        </button>
+      </div>
+    </div>
+    <div class="nav-grp" data-g="ext">
+      <button type="button" class="nav-head nav-gh" data-g="ext" aria-expanded="true" aria-controls="navg-ext"><span>ระบบอื่น</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div class="nav-gb" id="navg-ext">
+      <a id="navPlant" href="#" target="_blank" rel="noopener"
+        class="tab-btn hidden" title="เปิดกระดานสถานะเครื่องจักรทั้งโรงงานในแท็บใหม่">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20.5h18"/><path d="M5 20.5V9.5l5-3v14"/><path d="M10 11.5l6-3.5v12.5"/><path d="M13.5 13.5h.01M13.5 16.5h.01M7.5 13.5h.01M7.5 16.5h.01"/></svg><span class="grow text-left">ผังโรงงาน</span>
+        <span class="text-slate-500 text-xs" aria-hidden="true">↗</span>
+        </a>
+      <a id="navStock" href="#" target="_blank" rel="noopener"
+        class="tab-btn needs-login hidden" title="เปิดระบบเบิก-รับ-นับอะไหล่ในแท็บใหม่">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 8.2v7.6a1.5 1.5 0 0 1-.8 1.3l-7 3.6a1.5 1.5 0 0 1-1.4 0l-7-3.6a1.5 1.5 0 0 1-.8-1.3V8.2"/><path d="M3.9 7.4l7.4-3.6a1.5 1.5 0 0 1 1.4 0l7.4 3.6-8.1 4z"/><path d="M12 11.4V20"/></svg><span class="grow text-left">ระบบ Stock อะไหล่</span>
+        <span class="text-slate-500 text-xs" aria-hidden="true">↗</span>
+        </a>
+      <a id="navWI" href="#" target="_blank" rel="noopener"
+        class="tab-btn needs-login hidden" title="เปิดโปรแกรมสร้าง WI / OPL / FMEA ในแท็บใหม่">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5H7a1.5 1.5 0 0 0-1.5 1.5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3.5V8h4.5"/><path d="M8.5 12.5h7M8.5 16h4.5"/></svg><span class="grow text-left">สร้างเอกสาร WI</span>
+        <span class="text-slate-500 text-xs" aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </div>
+    <div class="nav-foot">
+      <button type="button" class="tab-btn hidden" id="navAdmin" data-tab="admin" title="ตั้งค่าระบบ" aria-label="ตั้งค่าระบบ">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="grow text-left">ตั้งค่าระบบ</span>
+        </button>
+      <button type="button" class="tab-btn" data-tab="feedback" title="แนะนำ / ติชม" aria-label="แนะนำ / ติชม">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12.5c0 3.9-3.8 7-8.5 7-1 0-2-.1-2.9-.4L4 21l1.4-3.6A6.6 6.6 0 0 1 3.5 12.5c0-3.9 3.8-7 8.5-7s8.5 3.1 8.5 7z"/></svg><span class="grow text-left">แนะนำ / ติชม</span>
+        </button>
+      <button type="button" class="tab-btn" data-tab="guide" title="คู่มือการใช้งาน" aria-label="คู่มือการใช้งาน">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M9 8h6M9 11.5h4"/></svg><span class="grow text-left">คู่มือการใช้งาน</span>
+        </button>
+    </div>
   </nav>
 
   <div class="mt-auto p-3 space-y-2">
@@ -188,6 +205,15 @@ document.addEventListener("DOMContentLoaded", function () {
 <!-- ขึ้นเมื่อ init() พัง จะได้ไม่ต้องเดาว่าทำไมหน้าเว็บว่าง -->
 <div id="bootError" class="hidden fixed top-0 inset-x-0 z-[60] bg-red-600 text-white text-sm px-4 py-3 text-center"></div>
 <div id="scrim" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-30 md:hidden"></div>
+<!-- แถบลัดล่างมือถือ (≤767px): ติดตามสถานะ · งานของฉัน · ＋แจ้งซ่อม · แผน PM · เมนู
+     ปุ่มงานของฉัน/แผน PM ซ่อนตามปุ่มต้นทางในเมนูซ้าย (ล็อกอิน/บทบาท) — ซ่อนเองบนทีวี ตอนคีย์บอร์ดขึ้น และตอนพิมพ์ -->
+<nav id="bbar" class="bbar" aria-label="เมนูลัด">
+  <button type="button" class="bb" data-bb="list"><svg class="bb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6v3H9z"/><path d="M15 5h2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h2"/><path d="M9 12h6M9 16h4"/></svg><span>ติดตามสถานะ</span></button>
+  <button type="button" class="bb hidden" data-bb="mine"><svg class="bb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9.5h17v9a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M9 9.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v3.5"/><path d="M3.5 14h17"/></svg><span>งานของฉัน</span><b class="bb-n hidden"></b></button>
+  <button type="button" class="bb mid" data-bb="create"><svg class="bb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>แจ้งซ่อม</span></button>
+  <button type="button" class="bb hidden" data-bb="pm"><svg class="bb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><path d="M8 14h2M14 14h2M8 17.5h2"/></svg><span>แผน PM</span><b class="bb-n hidden"></b></button>
+  <button type="button" class="bb" data-bb="menu" aria-controls="sidebar"><svg class="bb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>เมนู</span></button>
+</nav>
 
 <!-- ══════════════════ CONTENT ══════════════════ -->
 <div class="flex-1 min-w-0 flex flex-col">
@@ -382,12 +408,14 @@ document.addEventListener("DOMContentLoaded", function () {
         <button type="button" id="pmViewCal" class="chip active" data-pmview="cal" aria-pressed="true">ปฏิทินหน้างาน</button>
         <button type="button" id="pmViewMaster" class="chip" data-pmview="master" aria-pressed="false">แผนแม่บทประจำปี</button>
       </div>
-      <span class="text-xs text-slate-500">ปฏิทินเลื่อนได้ตามหน้างาน · แผนแม่บทคือวันที่ตั้งไว้ต้นปี ไม่เปลี่ยน ใช้ตอนออดิท</span>
+      <span class="pm-hint text-xs text-slate-500">ปฏิทินเลื่อนได้ตามหน้างาน · แผนแม่บทคือวันที่ตั้งไว้ต้นปี ไม่เปลี่ยน ใช้ตอนออดิท</span>
     </div>
 
     <div id="pmCalView" class="space-y-4">
     <div class="panel p-4">
       <div id="scopeBarPm" class="scope-bar" role="group" aria-label="ขอบเขตงาน" style="margin-bottom:.75rem"></div>
+      <!-- แถวเดียว: เลื่อนเดือน · (มือถือ: ปุ่ม ตัวกรอง + การทำงาน / คอม: ตัวกรองวางเรียงเลย) · ปุ่มงานทั้งหมดรวมใต้ "การทำงาน"
+           ปุ่ม/ช่องทุกตัวยังมี id และตัวจัดการเดิม แค่ย้ายที่อยู่ -->
       <div class="pm-bar">
         <div class="pm-grp" role="group" aria-label="เลื่อนเดือน">
           <button type="button" id="pmPrev" class="btn btn-sec btn-ico" aria-label="เดือนก่อน">‹</button>
@@ -398,7 +426,7 @@ document.addEventListener("DOMContentLoaded", function () {
           <button type="button" id="pmNext" class="btn btn-sec btn-ico" aria-label="เดือนถัดไป">›</button>
           <button type="button" id="pmToday" class="btn btn-sec">วันนี้</button>
         </div>
-        <div class="pm-grp ml-auto" role="group" aria-label="ตัวกรอง">
+        <div id="pmFilters" class="pm-grp pm-filters ml-auto" role="group" aria-label="ตัวกรอง">
           <select id="pmKindFilter" aria-label="กรองตามประเภทงาน" class="inp !w-auto">
             <option value="">ทุกประเภทงาน</option>
           </select>
@@ -410,21 +438,25 @@ document.addEventListener("DOMContentLoaded", function () {
             <input id="pmShowSkip" type="checkbox" class="accent-[#04834a]"> แสดงที่ยกเลิก
           </label>
         </div>
-      </div>
-      <div class="pm-bar pm-acts">
-        <div class="pm-grp" role="group" aria-label="จัดการแผน">
-          <button type="button" id="pmPlanBtn" class="btn hidden">แก้แผน PM</button>
-          <button type="button" id="pmBuildBtn" class="btn btn-sec hidden">ออกตารางล่วงหน้า</button>
-          <button type="button" id="pmTidyBtn" class="btn btn-sec btn-warn hidden"
-                  title="ลบครั้งที่ซ้อนวันกัน (เช่น แผนรายสัปดาห์ที่ออกติดกันทีละวัน) เฉพาะที่ยังไม่ทำและยังไม่มีใบแจ้งซ่อม">ล้างงานซ้อนวัน</button>
-        </div>
-        <div class="pm-grp" role="group" aria-label="ส่งออกและพิมพ์">
-          <button type="button" id="pmSheetBtn" class="btn btn-sec"
-                  title="พิมพ์ใบงาน PM ของทุกรายการที่แสดงอยู่ตอนนี้ รวมเป็นไฟล์เดียว">ใบงานทั้งเดือน</button>
-          <button type="button" id="pmLineBtn" class="btn btn-sec"
-                  title="สรุปงาน PM ของเดือนนี้เป็นข้อความ ก๊อปไปวางในไลน์ได้เลย">สรุปส่งไลน์</button>
-          <button type="button" id="pmReportBtn" class="btn btn-sec hidden"
-                  title="รายงานสรุปงาน PM รายเดือนสำหรับส่งผู้จัดการ">รายงานสรุป PM</button>
+        <button type="button" id="pmFilterBtn" class="btn btn-sec pm-fbtn" aria-expanded="false" aria-controls="pmFilters">ตัวกรอง <span id="pmFilterN" class="nav-pill zero" style="background:var(--brand);color:#fff">0</span></button>
+        <div class="pm-actwrap">
+          <button type="button" id="pmActBtn" class="btn btn-sec" aria-haspopup="true" aria-expanded="false" aria-controls="pmActMenu">การทำงาน <span aria-hidden="true">▾</span></button>
+          <div id="pmActMenu" class="pm-menu hidden" role="group" aria-label="การทำงาน">
+            <div class="pm-grp" role="group" aria-label="จัดการแผน">
+              <button type="button" id="pmPlanBtn" class="btn hidden">แก้แผน PM</button>
+              <button type="button" id="pmBuildBtn" class="btn btn-sec hidden">ออกตารางล่วงหน้า</button>
+              <button type="button" id="pmTidyBtn" class="btn btn-sec btn-warn hidden"
+                      title="ลบครั้งที่ซ้อนวันกัน (เช่น แผนรายสัปดาห์ที่ออกติดกันทีละวัน) เฉพาะที่ยังไม่ทำและยังไม่มีใบแจ้งซ่อม">ล้างงานซ้อนวัน</button>
+            </div>
+            <div class="pm-grp" role="group" aria-label="ส่งออกและพิมพ์">
+              <button type="button" id="pmSheetBtn" class="btn btn-sec"
+                      title="พิมพ์ใบงาน PM ของทุกรายการที่แสดงอยู่ตอนนี้ รวมเป็นไฟล์เดียว">ใบงานทั้งเดือน</button>
+              <button type="button" id="pmLineBtn" class="btn btn-sec"
+                      title="สรุปงาน PM ของเดือนนี้เป็นข้อความ ก๊อปไปวางในไลน์ได้เลย">สรุปส่งไลน์</button>
+              <button type="button" id="pmReportBtn" class="btn btn-sec hidden"
+                      title="รายงานสรุปงาน PM รายเดือนสำหรับส่งผู้จัดการ">รายงานสรุป PM</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1215,6 +1247,23 @@ document.addEventListener("DOMContentLoaded", function () {
     </div>
   </section>
 
+  <!-- ────────── เปลี่ยนสูตรผลิต (ฟอร์มกรอก → MEMO ให้ผู้บริหารเซ็นอนุมัติก่อนผลิต) ────────── -->
+  <section id="tab-formula" class="tab-panel hidden space-y-4">
+    <h2 class="sr-only">เปลี่ยนสูตรผลิต</h2>
+    <div class="panel p-4 no-print">
+      <div class="flex flex-wrap items-center gap-3">
+        <p class="text-sm text-slate-600 flex-1 min-w-[16rem]">
+          ช่างกรอกฟอร์มเมื่อเปลี่ยนสูตรหรือปรับอัตราส่วนวัตถุดิบ → กด “ออก MEMO” → พิมพ์ให้ผจก.โรงงานและผู้บริหารเซ็นก่อนผลิต → ลงผลเซ็นที่นี่
+        </p>
+        <label class="lbl !mb-0" for="fxFilter">แสดง</label>
+        <select id="fxFilter" class="inp !w-auto"></select>
+        <button type="button" id="fxRefresh" class="btn btn-sec">รีเฟรช</button>
+      </div>
+      <div id="fxWarn" class="hidden mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"></div>
+    </div>
+    <div id="fxList" class="space-y-3"></div>
+  </section>
+
   <!-- ────────── QR ติดหน้าเครื่องจักร ────────── -->
   <section id="tab-qr" class="tab-panel hidden space-y-4">
     <div class="panel p-4 no-print">
@@ -1248,6 +1297,9 @@ document.addEventListener("DOMContentLoaded", function () {
         <div class="flex flex-wrap items-center gap-2"><span class="font-semibold text-sm min-w-[13rem]">QR บันทึกพารามิเตอร์</span>
           <button type="button" class="btn btn-sec" id="qrTparamPng">⬇ ดาวน์โหลดรูป</button>
           <button type="button" class="btn btn-sec" id="qrTparamPrint">🖨 พิมพ์ A5</button></div>
+        <div class="flex flex-wrap items-center gap-2"><span class="font-semibold text-sm min-w-[13rem]">QR เปลี่ยนสูตร</span>
+          <button type="button" class="btn btn-sec" id="qrTformulaPng">⬇ ดาวน์โหลดรูป</button>
+          <button type="button" class="btn btn-sec" id="qrTformulaPrint">🖨 พิมพ์ A5</button></div>
         <div class="flex flex-wrap items-center gap-2"><span class="font-semibold text-sm min-w-[13rem]">แท็กเครื่อง (ชื่อ · รหัส · ผู้ดูแล · ผู้รับผิดชอบ)</span>
           <button type="button" class="btn btn-sec" id="qrTtagPng">⬇ ดาวน์โหลดรูป</button>
           <button type="button" class="btn btn-sec" id="qrTtagPrint">🖨 พิมพ์ A5</button></div>

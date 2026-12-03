@@ -15,7 +15,7 @@
   --brand-dark: #046b36;
   --brand-glow: #01e26c;   /* สีโลโก้ ใช้บนพื้นเข้ม */
   --ink:        #0f172a;
-  --muted:      #64748b;
+  --muted:      #5f6e82;   /* เดิม #64748b ได้ 4.41:1 บนพื้นหน้า #f4f7f5 ไม่ถึง 4.5 · เฉดนี้ 4.82 */
   --line:       #e2e8f0;
   --bg:         #f4f7f5;
 
@@ -93,7 +93,7 @@ body {
   font-weight: 700;
   letter-spacing: .08em;
   text-transform: uppercase;
-  color: #5c7a68;
+  color: #8aa896;   /* เดิม #5c7a68 ได้ 3.6:1 บนพื้นเมนู ไม่ถึง 4.5 · เฉดนี้ ~6.5:1 */
 }
 
 .tab-btn {
@@ -137,7 +137,7 @@ a.tab-btn { text-decoration: none; }
 
 .nav-pill {
   background: #f97316;
-  color: #fff;
+  color: #431407;   /* ขาวบนส้มได้ 2.8:1 → ตัวเข้ม 5.6:1 */
   font-size: .7rem;
   font-weight: 700;
   min-width: 1.375rem;
@@ -349,7 +349,7 @@ tbody tr:last-child .td { border-bottom: none; }
 /* ม่วง — ตั้งใจให้ต่างจาก 4 สีเดิมชัด ๆ เพราะเป็นสถานะเดียวที่ของ "ไม่ได้อยู่ในโรงงาน" */
 .badge-out    { background: #ede9fe; color: #5b21b6; }  /* ส่งซ่อมภายนอก — ม่วง */
 /* เทาล้วน ไม่มีสี — ใบที่ยกเลิกแล้วไม่ควรดึงสายตาเท่างานที่ยังต้องทำ */
-.badge-cancel { background: #f1f5f9; color: #64748b; }  /* ยกเลิก — เทา */
+.badge-cancel { background: #f1f5f9; color: #5f6e82; }  /* ยกเลิก — เทา */
 
 /* แถวที่ยกเลิก: จางลงและขีดฆ่าเลขที่ใบ ให้รู้ตั้งแต่เหลือบตาว่าไม่ใช่งานที่ต้องทำ
    ไม่ซ่อนทิ้ง เพราะต้องหาเจอเพื่อกู้คืนได้ */
@@ -660,7 +660,7 @@ tr.row-dead:hover { opacity: 1; }
 .pri-1 { background: #fee2e2; color: #991b1b; }   /* วิกฤต */
 .pri-2 { background: #ffedd5; color: #9a3412; }   /* ด่วน */
 .pri-3 { background: #e0f2fe; color: #075985; }   /* ปกติ */
-.pri-4 { background: #f1f5f9; color: #64748b; }   /* ไม่เร่งด่วน */
+.pri-4 { background: #f1f5f9; color: #5f6e82; }   /* ไม่เร่งด่วน */
 
 /* ปุ่มเลือกความสำคัญในฟอร์ม */
 .pri-opt {
@@ -1104,7 +1104,7 @@ tr.param-out td { background: #fef2f2; }
   position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 40;
   display: flex; align-items: center; gap: .4rem;
   padding: .7rem 1.1rem; border-radius: 999px;
-  background: #f59e0b; color: #fff; font-weight: 700; font-size: .9rem;
+  background: #f59e0b; color: #451a03; font-weight: 700; font-size: .9rem;   /* ขาวบนอำพันได้ 2.15:1 → ตัวเข้ม 7.0:1 */
   box-shadow: 0 10px 24px rgba(245, 158, 11, .4);
   transition: transform .15s, box-shadow .15s;
 }
@@ -1412,7 +1412,8 @@ body.cost-on .cost-col { display: table-cell; }
   /* การ์ดสถานะหน้าติดตามงาน: แถบเลื่อนข้างแถวเดียว ไม่กินครึ่งจอ (เลขต่างจากชิปเมื่อกรองช่วงเวลา จึงยังเก็บไว้ ไม่ตัดทิ้ง) */
   #miniStats { display: flex; gap: .5rem; overflow-x: auto; margin-inline: -1rem; padding: .125rem 1rem; scrollbar-width: none; }
   #miniStats::-webkit-scrollbar { display: none; }
-  #miniStats .stat { flex: 0 0 auto; padding: .5rem .75rem; gap: .5rem; }
+  #miniStats { scroll-snap-type: x proximity; scroll-padding-inline: 1rem; }
+  #miniStats .stat { flex: 0 0 auto; padding: .5rem .75rem; gap: .5rem; scroll-snap-align: start; }
   #miniStats .stat-ico { display: none; }
   #miniStats .stat-label { white-space: nowrap; }
   #miniStats .stat-num { font-size: 1.125rem; }
@@ -1597,7 +1598,7 @@ body.man-lock { overflow: hidden; }
 [data-theme="dark"] .dropzone { background: var(--panel2); }
 /* คอนทราสต์ตัวอักษรเล็กบนพื้นขาว: เทาอ่อน #94a3b8 ได้ 2.6:1 และแดง #ef4444 ได้ 3.8:1 — ปรับให้ถึง 4.5:1
    ใช้ :root ดันความเฉพาะเจาะจงให้ชนะ tw.html ไม่ว่าลำดับโหลดจะเป็นอย่างไร โหมดมืดมีกฎของตัวเองอยู่แล้ว */
-:root .text-slate-400 { color: #64748b; }
+:root .text-slate-400 { color: #5f6e82; }
 :root .text-red-500 { color: #dc2626; }
 [data-theme="dark"] .text-red-500 { color: #f87171; }
 /* ปุ่มเขียวของ Tailwind (#16a34a) ได้ขาวต่อพื้น 3.3:1 → เฉดเข้มขึ้นให้ถึง 4.5:1 */
@@ -1678,7 +1679,7 @@ tr[data-rdproj]:focus-visible, tr[data-rdstd]:focus-visible, tr[data-rdexpp]:foc
 .badge.rd-t-doing { background: #dcfce7; color: #166534; } .badge.rd-t-lab { background: #e0f2fe; color: #075985; }
 .badge.rd-t-done { background: #e2e8f0; color: #334155; } .badge.rd-t-bad { background: #fee2e2; color: #991b1b; }
 .badge.rd-t-hold { background: #fef9c3; color: #854d0e; } .badge.rd-t-plan { background: #f1f5f9; color: #475569; }
-.badge.rd-t-off { background: #f1f5f9; color: #64748b; text-decoration: line-through; }
+.badge.rd-t-off { background: #f1f5f9; color: #5f6e82; text-decoration: line-through; }
 [data-theme="dark"] .badge.rd-t-doing { background: #12362a; color: #86efac; } [data-theme="dark"] .badge.rd-t-lab { background: #0c2d44; color: #7dd3fc; }
 [data-theme="dark"] .badge.rd-t-done { background: #263349; color: #cbd5e1; } [data-theme="dark"] .badge.rd-t-bad { background: #4a1d1d; color: #fca5a5; }
 [data-theme="dark"] .badge.rd-t-hold { background: #3f3512; color: #fde68a; } [data-theme="dark"] .badge.rd-t-plan { background: #1b2639; color: #94a3b8; }
@@ -1782,6 +1783,172 @@ body.ro-mode #loginBtn, body.ro-mode #logoutBtn, body.ro-mode #tab-rd [data-rdne
 .adm-utbl tr[hidden] { display: none; }
 .adm-utbl .adm-off td { color: #94a3b8; }
 .adm-mini { font-size: .8125rem; font-weight: 700; color: var(--brand); background: none; border: 0; cursor: pointer; padding: .25rem .5rem; }
+
+/* ═══ MEMO เปลี่ยนสูตรผลิต (A4) — ใช้ทั้งตัวอย่างในโมดอลและตอนพิมพ์ · ฟอนต์ Prompt เหมือนเอกสาร MEMO เดิมของบริษัท ═══ */
+.fmemo { width: 210mm; min-height: 297mm; box-sizing: border-box; padding: 16mm 12.5mm 12mm 17.5mm; background: #fff; color: #000;
+  font-family: 'Prompt', 'Noto Sans Thai Looped', 'Noto Sans Thai', sans-serif; font-weight: 300; font-size: 12pt; line-height: 1.55; }
+.fmemo * { box-sizing: border-box; }
+.fmemo-top { display: flex; align-items: center; justify-content: space-between; gap: 8mm; border-bottom: .4mm solid #000; padding-bottom: 3mm; }
+.fmemo-logo { height: 13mm; width: auto; display: block; }
+.fmemo-co { font-weight: 500; font-size: 13pt; text-align: center; flex: 1; }
+.fmemo-no { font-size: 10pt; text-align: right; min-width: 38mm; }
+.fmemo-title { text-align: center; font-size: 26pt; font-weight: 500; margin: 6mm 0 4mm; letter-spacing: .5mm; }
+.fmemo-meta { width: 100%; border-collapse: collapse; margin-bottom: 4mm; }
+.fmemo-meta td { padding: .6mm 0; vertical-align: top; }
+.fmemo-meta td:first-child { width: 36mm; font-weight: 500; white-space: nowrap; }
+.fmemo-h { font-weight: 500; margin-top: 3mm; }
+.fmemo p { margin: 1mm 0; text-align: justify; text-justify: inter-character; text-indent: 12mm; }
+.fmemo-tbl { width: 100%; border-collapse: collapse; margin: 4mm 0 3mm; font-size: 11pt; }
+.fmemo-tbl th, .fmemo-tbl td { border: .25mm solid #000; padding: 1mm 2mm; text-align: center; }
+.fmemo-tbl th { font-weight: 500; background: #f1f5f9; }
+.fmemo-tbl td:first-child { text-align: left; }
+.fmemo-tbl .fm-up { font-weight: 500; }
+.fmemo-ask { margin: 5mm 0 4mm; text-indent: 12mm; }
+.fmemo-sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 9mm 14mm; margin-top: 8mm; break-inside: avoid; }
+.fmemo-sig { text-align: center; break-inside: avoid; }
+.fmemo-sig b { font-weight: 500; display: block; }
+.fmemo-sig .ln { border-bottom: .25mm solid #000; height: 14mm; margin: 0 4mm; }
+.fmemo-sig .who { margin-top: 1mm; min-height: 6mm; }
+.fmemo-sig .dt { font-size: 10pt; margin-top: .5mm; }
+.fmemo-foot { margin-top: 7mm; font-size: 8.5pt; color: #64748b; text-align: center; }
+.fm-sheet { background: #e2e8f0; padding: 4mm; border-radius: 8px; overflow: auto; max-height: 70vh; }
+.fm-sheet .fmemo { margin: 0 auto; box-shadow: 0 2px 12px rgba(15,23,42,.25); }
+@media print {
+  body.memo-printing > *:not(#memoPrintRoot) { display: none !important; }
+  body.memo-printing #memoPrintRoot { display: block !important; }
+  body.memo-printing { background: #fff !important; }
+  #memoPrintRoot .fmemo { width: 210mm; min-height: 297mm; box-shadow: none; }
+}
+#memoPrintRoot { display: none; }
+
+/* ── พื้นที่แตะบนมือถือ ──
+   ปุ่มเมนู ☰ วัดได้ 30×24px และ ⬇ JPG 45×24px — เล็กกว่าเกณฑ์ 44px ของปุ่มอื่นในระบบ (--h-sm)
+   ขยายพื้นที่กดด้วย ::after แบบเดียวกับ .parts-spot จึงไม่ดันหัวหน้า/หัวตารางให้สูงขึ้น */
+#burger, .chart-save { position: relative; }
+#burger::after, .chart-save::after { content: ""; position: absolute; inset: -10px -8px; }
+@media (pointer: coarse) { .tab-btn { min-height: 2.75rem; } }
+/* หัวหน้าจอ ≤ 429px: ชื่อหน้าถูกตัดเหลือ 6-8 ตัวอักษร ("ติดตามสถา…" "แจ้งซ่อมใ…") เพราะนาฬิกามีวินาที + กระดิ่ง + ปุ่ม ? แย่งที่
+   มือถือมีนาฬิกาอยู่แล้ว จึงซ่อนนาฬิกาในหัว (จอ ≥ 430px และแท็บเล็ต/ทีวียังเห็นเหมือนเดิม) */
+@media (max-width: 429px) { #clockTime { display: none; } .app-header { gap: .5rem; } }
+/* ปฏิทิน PM บนมือถือ: เดิมกริด 7 คอลัมน์ขั้นต่ำ 92px = 644px ต้องเลื่อนข้างในการ์ด เห็นแค่ ~3 วัน (พฤ-ส ซ่อน)
+   ≤ 640px ให้ 7 คอลัมน์พอดีจอ · ชื่อเครื่องไม่พอที่ จึงย่อรายการเป็นแถบสีตามสถานะ (ใช้สีตัวอักษรของป้ายสถานะเดิมเป็นสีแถบ)
+   ชื่อเครื่อง/จัดการ อ่านได้ที่ "รายการ PM ของเดือนนี้" ใต้ปฏิทิน · แถบกดแล้วเปิดหน้าจัดการเหมือนเดิม (title มีชื่อเครื่อง) */
+@media (max-width: 640px) {
+  .pm-cal { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .pm-dow { font-size: .6875rem; padding: .375rem 0; }
+  .pm-day { min-height: 58px; padding: .25rem .1875rem; }
+  .pm-daynum { font-size: .75rem; margin-bottom: .1875rem; text-align: center; }
+  .pm-warn { float: none; display: block; font-size: .625rem; }
+  .pm-holiname { display: none; }
+  .pm-ev { font-size: 0; line-height: 0; height: .4375rem; padding: 0; margin-bottom: .1875rem; border-radius: .25rem; background: currentColor !important; }
+  .pm-more { font-size: .5625rem; padding-left: 0; text-align: center; white-space: nowrap; }
+}
+/* ── เมนูซ้ายแบบกลุ่มพับได้ + ค้นหา + ใช้บ่อย ──
+   ปุ่มเมนูทุกตัวยังเป็น .tab-btn[data-tab] เดิม (id/แอตทริบิวต์ไม่เปลี่ยน) แค่ถูกห่อด้วยกลุ่ม */
+.nav-grp.nav-empty, .nav-grp.nav-miss, .tab-btn.nav-miss { display: none !important; }
+.nav-gb { display: flex; flex-direction: column; gap: .25rem; }
+.nav-grp.closed .nav-gb { display: none; }
+.nav-filtering .nav-grp.closed .nav-gb { display: flex; }
+button.nav-gh {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  width: 100%; text-align: left; background: none; border: none; cursor: pointer; font-family: inherit;
+  padding: .75rem .75rem .375rem; border-radius: .5rem; transition: color .15s; font-size: .75rem; letter-spacing: .03em;
+}
+button.nav-gh:hover { color: #c2d4c9; }
+.nav-chev { width: .875rem; height: .875rem; flex: 0 0 .875rem; transition: transform .2s; }
+.nav-grp.closed .nav-chev { transform: rotate(-90deg); }
+.nav-grp.closed.has-alert .nav-gh span::after {
+  content: ""; display: inline-block; width: .5rem; height: .5rem; margin-left: .5rem;
+  border-radius: 50%; background: #f97316; vertical-align: middle;
+}
+.nav-search { position: relative; margin: .25rem 0 .5rem; }
+.nav-search input {
+  width: 100%; height: 2.25rem; padding: 0 2rem 0 .75rem; font-size: .875rem; font-family: inherit;
+  color: #e6efe9; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .14); border-radius: .625rem;
+}
+.nav-search input::placeholder { color: #8aa896; }
+.nav-search input:focus { outline: 2px solid var(--brand-glow, #01e26c); outline-offset: 1px; }
+.nav-search kbd {
+  position: absolute; right: .5rem; top: 50%; transform: translateY(-50%);
+  font: 600 .6875rem/1 ui-monospace, monospace; color: #8aa896; border: 1px solid rgba(255, 255, 255, .2); border-radius: .25rem; padding: .15rem .35rem;
+}
+.nav-recent { display: flex; flex-wrap: wrap; gap: .375rem; margin: 0 0 .25rem; }
+.nav-recent::before { content: attr(aria-label); width: 100%; font-size: .6875rem; font-weight: 700; color: #8aa896; }
+.nav-chip {
+  font-family: inherit; font-size: .75rem; font-weight: 600; line-height: 1; color: #c2d4c9; cursor: pointer;
+  background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .14); border-radius: 9999px; padding: .4rem .7rem;
+}
+.nav-chip:hover { background: var(--side-hover, rgba(1, 226, 108, .12)); color: #fff; }
+.nav-none { padding: 1rem .75rem; font-size: .8125rem; color: #8aa896; }
+.nav-foot { display: flex; gap: .25rem; margin-top: .75rem; padding-top: .5rem; border-top: 1px solid rgba(255, 255, 255, .1); }
+.nav-foot .tab-btn { flex: 1; justify-content: center; padding: .5rem; }
+.nav-foot .tab-btn .grow { display: none; }
+.nav-foot .tab-btn .nav-ico { width: 1.375rem; height: 1.375rem; flex-basis: 1.375rem; }
+.nav-foot .tab-btn.active::before { display: none; }
+@media (max-width: 767px) { .nav-search input { font-size: 16px; } }
+@media (pointer: coarse) { .nav-search kbd { display: none; } button.nav-gh { min-height: 2.5rem; } .nav-chip { min-height: 2.25rem; } }
+
+/* ── ชุด D: แถบควบคุมหน้าแผน PM ──
+   คอม: ตัวกรองเรียงในแถวเดิม · ปุ่มงานทั้งหมดอยู่ใต้ "การทำงาน ▾" · มือถือ: ปุ่ม "ตัวกรอง" เปิด/ปิดช่องกรอง */
+.pm-fbtn { display: none; }
+.pm-actwrap { position: relative; }
+.pm-menu {
+  position: absolute; right: 0; top: calc(100% + .25rem); z-index: 20; min-width: 15rem;
+  display: flex; flex-direction: column; gap: .5rem; padding: .5rem;
+  background: var(--panel, #fff); border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  box-shadow: 0 12px 28px -10px rgba(15, 23, 42, .35);
+}
+.pm-menu .pm-grp { flex-direction: column; align-items: stretch; gap: .25rem; }
+.pm-menu .pm-grp + .pm-grp { border-top: 1px solid var(--line); padding-top: .5rem; }
+.pm-menu .btn { justify-content: flex-start; width: 100%; }
+@media (max-width: 767px) {
+  .pm-bar { position: relative; }
+  .pm-bar > .pm-grp:first-child { width: 100%; justify-content: space-between; }
+  .pm-fbtn { display: inline-flex; flex: 1; }
+  .pm-actwrap { position: static; flex: 1; display: flex; }
+  .pm-actwrap > .btn { flex: 1; }
+  .pm-menu { left: 0; right: 0; }
+  #pmFilters { display: none; order: 9; width: 100%; margin-left: 0; }
+  #pmFilters.open { display: flex; }
+  #pmFilters .inp { flex: 1 1 9rem; }
+  .pm-hint { display: none; }
+  /* การ์ดสรุป 6 ใบเรียงสองแถวสูง ~250px ดันปฏิทินพ้นจอแรก → แถบเลื่อนข้างแถวเดียว (แบบเดียวกับ #miniStats) */
+  #pmStats { display: flex; gap: .5rem; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: .25rem; }
+  #pmStats > * { flex: 0 0 9rem; scroll-snap-align: start; }
+}
+
+/* ── ชุด C: แถบลัดล่างมือถือ 4+1 (ไม่แสดงบนคอม ทีวี ตอนพิมพ์ และตอนคีย์บอร์ดขึ้น) ── */
+.bbar { display: none; }
+@media (max-width: 767px) {
+  .bbar {
+    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
+    height: calc(4rem + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
+    background: var(--panel, #fff); border-top: 1px solid var(--line-strong);
+  }
+  body.kbd-open .bbar { display: none; }
+  .bb {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .125rem;
+    min-height: 3.5rem; background: none; border: none; cursor: pointer; font-family: inherit;
+    font-size: .6875rem; font-weight: 600; color: var(--muted); padding: 0 .125rem;
+  }
+  .bb.on { color: var(--brand); font-weight: 700; }
+  .bb-ico { width: 1.5rem; height: 1.5rem; }
+  .bb.mid .bb-ico {
+    width: 3rem; height: 3rem; padding: .75rem; margin-top: -1.25rem; border-radius: 50%;
+    background: var(--brand); color: #fff; box-shadow: 0 6px 14px -4px rgba(4, 131, 74, .7);
+  }
+  .bb-n {
+    position: absolute; top: .25rem; left: calc(50% + .375rem); min-width: 1.125rem; padding: 0 .3rem;
+    border-radius: 9999px; background: #7c3aed; color: #fff; font-size: .6875rem; line-height: 1.125rem; text-align: center;
+  }
+  .bb[data-bb="pm"] .bb-n { background: #dc2626; }
+  main.grow { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+  .beer-fab { bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  .toast { bottom: calc(5rem + env(safe-area-inset-bottom)); }
+}
+body.tv-mode .bbar { display: none !important; }
+@media print { .bbar, .pm-fbtn, .pm-actwrap { display: none !important; } }
 
 /* โหมดทีวี (?tv=1 หรือ UA BRTTV): ตัวใหญ่ตามความกว้างจอ (1920px ≈ 28px) · ธีมเข้ม · ไม่มี animation/เงา/blur (ทีวี RAM 1 GB) · กรอบโฟกัสเขียวหนาสำหรับรีโมต
    ขนาดทั้งหมดเป็น rem (1rem = 28px ที่ 1920x1080) ตามสเปก design/tv/SPEC.md: ขอบปลอดภัย 48px · เมนู 5 ปุ่มเท่ากัน 72px · แถวรายการ 84px · ตัวหนังสือ ≥ 24px */
@@ -1920,4 +2087,5 @@ body.tv-mode .tv-tabs { display: block; padding: 1.714rem 1.714rem 0.786rem; bac
 .tvg-today-l { position: absolute; top: 2px; transform: translateX(-50%); background: #00E26B; color: #04140B; font-weight: 700; font-size: 0.857rem; padding: 0 0.429rem; border-radius: 35.679rem; line-height: 1.286rem; }
 .tvg-legend { display: flex; gap: 1rem; margin-top: 0.429rem; color: var(--muted); font-size: 0.857rem; }
 .tvg-legend i { display: inline-block; width: 0.643rem; height: 0.643rem; border-radius: 50%; margin-right: 0.286rem; vertical-align: -2px; }
+
 </style>

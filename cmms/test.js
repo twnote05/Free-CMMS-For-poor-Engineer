@@ -2048,7 +2048,7 @@ assert.ok(!hasName(undefined, "ช่างชล"));
   let r = J(m.g.apiAdminSaveMachine("admin", A({ name: "=HYPERLINK(\"x\")", aliases: "XPE2 , xpe2, XPE-2" })));
   const nr = m.data[len0];
   assert.strictEqual(m.data.length, len0 + 1);
-  assert.deepStrictEqual([nr[0], nr[2], nr[3], nr[4], nr[5], nr[6], nr[8], nr.length], ["SM-B2-XP-02", "เครื่องจักรหลัก", "อาคาร B2", "Haofu", "Haofu", "ช่าง XPE", "ใช่", HEAD.length + 4]);   /* ชีตทะเบียนเดิมถูกเติมคอลัมน์ลิงก์ฟอร์มเช็คชีต/พารามิเตอร์ให้เองตอนเปิดหน้า → แถวใหม่กว้างขึ้น 2 ช่อง */
+  assert.deepStrictEqual([nr[0], nr[2], nr[3], nr[4], nr[5], nr[6], nr[8], nr.length], ["SM-B2-XP-02", "เครื่องจักรหลัก", "อาคาร B2", "Haofu", "Haofu", "ช่าง XPE", "ใช่", HEAD.length + 5]);   /* ชีตทะเบียนเดิมถูกเติมคอลัมน์ลิงก์ฟอร์มเช็คชีต/พารามิเตอร์ให้เองตอนเปิดหน้า → แถวใหม่กว้างขึ้น 2 ช่อง */
   assert.strictEqual(nr[1][0], "'", "ชื่อที่ขึ้นต้นด้วย = ถูกกันไม่ให้เป็นสูตร");
   {
     // ขอบเขตงาน: Utility / Facility / ว่าง (= เครื่องผลิต แยกหลัก/รองตามประเภท) · ค่าอื่นต้องถูกปฏิเสธ
@@ -2112,12 +2112,30 @@ assert.ok(!hasName(undefined, "ช่างชล"));
       assert.strictEqual(pay.machines.find((x) => x.name === "UV 1").responsible, "วิชัย", "ทะเบียนฝั่งแอดมินส่ง responsible");
       assert.ok(Array.isArray(pay.people) && pay.people.indexOf("วิชัย") >= 0 && pay.people.indexOf("สมชาย ใจดี") >= 0, "รายชื่อแนะนำมีชื่อที่เคยกรอก");
       assert.ok(pay.people.indexOf("ช่างอทิป") >= 0 && pay.people.indexOf("Prasert") >= 0 && pay.people.every((x) => x.indexOf(",") < 0), "รายชื่อแนะนำแยกทีละคน ไม่ใช่ทั้งก้อน \"A, B\"");
+      // ลิงก์ฟอร์มเปลี่ยนสูตร (ใช้ทำ QR): คอลัมน์ใหม่ · ต้องเป็น https · ไม่หลุดไป machines_()
+      const iF = m.data[0].indexOf("ลิงก์ฟอร์มเปลี่ยนสูตร");
+      assert.ok(iF > -1, "ชีตทะเบียนต้องถูกเติมหัวคอลัมน์ ลิงก์ฟอร์มเปลี่ยนสูตร เอง");
+      m.g.apiAdminSaveMachine("admin", A({ code: "SM-B2-XP-10", name: "XPE 10", formulaUrl: " https://forms.gle/abcDEF123 " }));
+      assert.strictEqual(m.data[m.data.length - 1][iF], "https://forms.gle/abcDEF123", "ตัดช่องว่างหัวท้าย");
+      assert.throws(() => m.g.apiAdminSaveMachine("admin", A({ code: "SM-Z-04", name: "Zed4", formulaUrl: "javascript:alert(1)" })), /ลิงก์ฟอร์มเปลี่ยนสูตร ต้องขึ้นต้นด้วย https/);
+      assert.throws(() => m.g.apiAdminSaveMachine("admin", A({ code: "SM-Z-05", name: "Zed5", formulaUrl: "http://forms.gle/x" })), /https/, "http ธรรมดาไม่รับ");
+      const nB = m.audits.length;
+      m.g.apiAdminSaveMachine("admin", E({ formulaUrl: "https://forms.gle/mix2" }));
+      assert.strictEqual(m.data.find((x) => x[1] === "UV 1")[iF], "https://forms.gle/mix2");
+      assert.ok(m.audits[nB].d.some((d) => /ลิงก์ฟอร์มเปลี่ยนสูตร/.test(d.field) && d.newValue === "https://forms.gle/mix2"), "แก้ลิงก์ลง Audit");
+      assert.strictEqual(J(m.g.apiAdminSaveMachine("admin", E({ formulaUrl: "https://forms.gle/mix2" }))).saved, 0, "ค่าเดิม = ไม่เขียน");
+      assert.ok(J(m.g.apiAdminGetMachines("admin")).machines.find((x) => x.name === "UV 1").formulaUrl === "https://forms.gle/mix2", "ทะเบียนฝั่งแอดมินส่ง formulaUrl");
+      m.g.readSheet_ = () => m.data.slice(1).map((r) => { const o = {}; m.data[0].forEach((h, i) => { o[h] = r[i]; }); return o; });
+      m.g.machinesCache_ = null; m.g.machineLinksCache_ = null;
+      assert.ok(m.g.machines_().every((x) => !("formulaUrl" in x)), "machines_() (ผู้แจ้งซ่อมไม่ล็อกอิน) ไม่มีลิงก์ฟอร์มเปลี่ยนสูตร");
       // นำเข้า: คอลัมน์ที่ 12
       const ri2 = J(m.g.apiAdminImportMachines("admin", [["", "Imp R", "", "", "", "", "", "", "", "", "", "ประเสริฐ, สุชาติ"]], { defaultGroup: "เครื่องจักรรอง", commit: true }));
       assert.ok(ri2.committed, JSON.stringify(ri2.results));
       assert.strictEqual(m.data[m.data.length - 1][iResp], "ประเสริฐ, สุชาติ", "นำเข้าคอลัมน์ที่ 12 = ผู้รับผิดชอบเครื่อง (หลายคนได้)");
-      const ri3 = J(m.g.apiAdminImportMachines("admin", [["", "Imp R2", "", "", "", "", "", "", "", "", "", "x", "y"]], { defaultGroup: "เครื่องจักรรอง", commit: false }));
-      assert.match(ri3.results[0].msg, /ไม่เกิน 12/, "13 คอลัมน์ต้องถูกปฏิเสธ");
+      const ri4 = J(m.g.apiAdminImportMachines("admin", [["", "Imp F", "", "", "", "", "", "", "", "", "", "", "https://forms.gle/imp"], ["", "Imp F2", "", "", "", "", "", "", "", "", "", "", "ftp://x"]], { defaultGroup: "เครื่องจักรรอง", commit: false }));
+      assert.deepStrictEqual(ri4.results.map((x) => x.ok), [true, false], "นำเข้าคอลัมน์ที่ 13 = ลิงก์ฟอร์มเปลี่ยนสูตร (ต้อง https)");
+      const ri3 = J(m.g.apiAdminImportMachines("admin", [["", "Imp R2", "", "", "", "", "", "", "", "", "", "x", "y", "z"]], { defaultGroup: "เครื่องจักรรอง", commit: false }));
+      assert.match(ri3.results[0].msg, /ไม่เกิน 13/, "14 คอลัมน์ต้องถูกปฏิเสธ");
     }
 
     // ชิปผู้รับผิดชอบในฟอร์ม (ฝั่งหน้าเว็บ): ตัดมาจาก app.html จริง รันกับ DOM จำลอง
@@ -2222,7 +2240,7 @@ assert.ok(!hasName(undefined, "ช่างชล"));
   const mixed = [
     ["SM-NEW-1", "เครื่อง A", "", "อาคาร B1", "", "", "ช่าง X", "A1, เอ"], ["", "เครื่อง B", "เครื่องจักรรอง"],
     ["SM-NEW-1", "ซ้ำรหัสกับแถวแรก"], ["", "uv 1"], ["", ""], ["", "เครื่อง C", "ประเภทแปลก"], ["", "เครื่อง D", "", "", "", "", "", "UV1"],
-    ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"], "ไม่ใช่แถว", ["", "เครื่อง A"]
+    ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n"], "ไม่ใช่แถว", ["", "เครื่อง A"]
   ];
   const nBefore = m.data.length;
   let rr = imp(mixed);
@@ -2234,7 +2252,7 @@ assert.ok(!hasName(undefined, "ช่างชล"));
   assert.match(msgs[4], /ต้องใส่ชื่อ/);
   assert.match(msgs[5], /ไม่มีในทะเบียน/);
   assert.match(msgs[6], /ชื่อเดิม "UV1" ใช้กับเครื่อง "UV 1"/);
-  assert.match(msgs[7], /13 คอลัมน์/);
+  assert.match(msgs[7], /14 คอลัมน์/);
   assert.match(msgs[8], /รูปแบบแถว/);
   assert.match(msgs[9], /ชื่อ "เครื่อง A" ใช้กับเครื่อง "เครื่อง A"/);
   assert.strictEqual(m.data.length, nBefore, "ตรวจอย่างเดียวห้ามเขียน");
@@ -2247,7 +2265,7 @@ assert.ok(!hasName(undefined, "ช่างชล"));
   assert.deepStrictEqual(m.data[nBefore].slice(0, 9), ["SM-NEW-1", "เครื่อง A", "เครื่องจักรหลัก", "อาคาร B1", "", "", "ช่าง X", "A1, เอ", "ใช่"], "ช่องประเภทว่าง = ประเภทเริ่มต้น");
   assert.strictEqual(m.data[nBefore + 1][2], "เครื่องจักรรอง");
   assert.strictEqual(m.data[nBefore + 2][1][0], "'", "ชื่อที่ขึ้นต้นด้วย = ถูกกันไม่ให้เป็นสูตร");
-  assert.ok(m.data.slice(nBefore).every((r) => r.length === HEAD.length + 4));
+  assert.ok(m.data.slice(nBefore).every((r) => r.length === HEAD.length + 5));
   assert.deepStrictEqual([m.audits.length, m.audits[0].a, m.audits[0].d.length, m.g.cleared], [1, "นำเข้าเครื่องจักร", 3, 1]);
   assert.strictEqual(rr.machines.length, 4 + 3, "ผลส่งกลับเป็นทะเบียนสด");
   assert.strictEqual(m.data[1][1], "Extrusion 1 - 80", "ของเดิมไม่ถูกแตะ");
@@ -11134,19 +11152,273 @@ PENDING.push((async () => {
     let tagD = null; ctx.tagDrawNameTag = async (d, url) => { tagD = d; calls.push(["tag", url]); return { cv: 2 }; };
     await A.qrA5Click("tag", false);
     assert.ok(tagD && tagD.owner === "EXT" && tagD.responsible === "ช่างโฟร์, ช่างเบิร์ด" && tagD.location === "อาคาร B4", "แท็กได้ผู้ดูแล + ผู้รับผิดชอบหลายคน + อาคาร จากทะเบียน");
+    // QR เปลี่ยนสูตร: ใช้ลิงก์ฟอร์มเปลี่ยนสูตรของเครื่องนั้น · ไม่มีลิงก์ = บอกว่าไปวางที่ทะเบียน ไม่ถอยไปใช้ลิงก์เช็คชีต
+    assert.ok(A.TAG_KIND.formula && A.TAG_KIND.formula.file === "QR-เปลี่ยนสูตร" && A.TAG_KIND.formula.steps.length === 3, "โปสเตอร์ชนิดเปลี่ยนสูตรมีครบ ชื่อไฟล์ + 3 ขั้นตอน");
+    calls.length = 0; A.qrA5Pick("Hot & cold mixer 2");
+    await A.qrA5Click("formula", true);
+    assert.ok(/ยังไม่มีลิงก์ฟอร์มเปลี่ยนสูตร/.test(els.qrA5Msg.textContent) && calls.length === 0, "เครื่องที่ยังไม่ตั้งลิงก์ → เตือน ไม่สร้างภาพ (ไม่เอาลิงก์เช็คชีตมาแทน)");
+    ctx.ADM.mach.machines[1].formulaUrl = "https://forms.gle/mix2";
+    await A.qrA5Click("formula", true);
+    assert.deepStrictEqual(J2(calls.splice(0)), [["poster", "formula", "https://forms.gle/mix2", "Hot & cold mixer 2", "SM-B4-HC-02"], ["save", 1, "QR-เปลี่ยนสูตร_SM-B4-HC-02.png"]], "QR เปลี่ยนสูตรใช้ลิงก์ฟอร์มรายเครื่องจากทะเบียน");
     calls.length = 0; A.qrA5Pick("ไม่มีเครื่องนี้");
     assert.ok(/<option value="Hot &#38; cold mixer 2"/.test(els.qrA5Machine.innerHTML) && /selected/.test(els.qrA5Machine.innerHTML), "ชื่อที่ไม่มีในทะเบียน → กลับไปเลือกเครื่องแรก ไม่ค้างค่าเสีย");
   }));
 
   // ปุ่มอยู่หน้า QR ติดเครื่องจักร (ย้ายมาจากฟอร์มในตั้งค่าระบบ) · ตัวจัดการ · ฟอร์มตั้งค่าเหลือแค่ตัวชี้ไปหน้า QR
   const indexHtml = require("fs").readFileSync("gas/index.html", "utf8");
-  ["check", "param", "tag"].forEach((k) => ["Png", "Print"].forEach((m) => assert.ok(indexHtml.includes('id="qrT' + k + m + '"'), "ขาดปุ่ม qrT" + k + m + " ในหน้า QR")));
+  ["check", "param", "formula", "tag"].forEach((k) => ["Png", "Print"].forEach((m) => assert.ok(indexHtml.includes('id="qrT' + k + m + '"'), "ขาดปุ่ม qrT" + k + m + " ในหน้า QR")));
   assert.ok(/id="qrA5"[^>]*no-print hidden/.test(indexHtml) && indexHtml.includes('id="qrA5Machine"'), "แผงป้าย A5 ซ่อนไว้ก่อน (แสดงเฉพาะแอดมิน) และไม่ติดไปกับการพิมพ์สติกเกอร์");
-  assert.ok(app.includes("/^qrT(check|param|tag)(Png|Print)$/.exec(id)") && app.includes('await qrA5Click(mt[1], mt[2] === "Png")'), "ปุ่มหน้า QR ต้องต่อกับ qrA5Click");
+  assert.ok(app.includes("/^qrT(check|param|formula|tag)(Png|Print)$/.exec(id)") && app.includes('await qrA5Click(mt[1], mt[2] === "Png")'), "ปุ่มหน้า QR ต้องต่อกับ qrA5Click");
   assert.ok(!/id="admMT(check|param|tag)(Png|Print)"/.test(app) && !app.includes("admMachDraft"), "ฟอร์มในตั้งค่าไม่มีปุ่มทำป้ายซ้ำสองที่ และไม่เหลือโค้ดฉบับร่างจากฟอร์ม");
   assert.ok(app.includes('id="admMGoQr"') && app.includes('if (id === "admMGoQr") { qrA5Sel = btn.dataset.m; showTab("qr"); return; }'), "ฟอร์มมีปุ่มพาไปหน้า QR พร้อมเลือกเครื่องนี้ไว้ให้");
   assert.ok(app.includes('if (name === "qr") { renderQr(); qrA5Open(); }') && app.includes('data-qr-a5="'), "เปิดแท็บ QR แล้วโหลดแผง A5 · การ์ดแต่ละเครื่องมีปุ่มไปทำป้าย A5");
   assert.ok(src.includes('"@page { size: A5 " + (landscape ? "landscape" : "portrait") + "; margin: 0; }"'), "ตั้งหน้ากระดาษ A5 ไม่เว้นขอบตอนพิมพ์");
   assert.ok(/#tagPrintRoot \.tp-p \{ width: 148mm; height: 210mm; \}/.test(sty) && /#tagPrintRoot \.tp-l \{ width: 210mm; height: 148mm; \}/.test(sty) && /body\.tag-printing > \*:not\(#tagPrintRoot\) \{ display: none !important; \}/.test(sty), "CSS พิมพ์: ภาพเต็มหน้า A5 ซ่อนส่วนอื่น");
 }
+// ═══ เปลี่ยนสูตรผลิต: ฟอร์ม → รายการคำขอ → ออก MEMO (ล็อกเลข/สถานะ/สำเนา) ═══
+{
+  const J = (o) => JSON.parse(JSON.stringify(o));
+  const mkSheet = (name, rows) => {
+    const data = rows.map((r) => r.slice());
+    const sh = { name, data, formUrl: "", getName: () => sh.name, setName(n) { sh.name = n; return sh; }, getLastRow: () => data.length,
+      getDataRange: () => ({ getValues: () => data.map((r) => r.slice()) }), setFrozenRows() {}, getFormUrl: () => sh.formUrl,
+      appendRow(r) { data.push(r.slice()); },
+      getRange(r, c, h, w) {
+        const rg = { getValues() { const o = []; for (let i = 0; i < (h || 1); i++) o.push((data[r - 1 + i] || []).slice(c - 1, c - 1 + (w || 1))); return o; },
+          setValues(vs) { vs.forEach((row, i) => { data[r - 1 + i] = data[r - 1 + i] || []; row.forEach((v, j) => { data[r - 1 + i][c - 1 + j] = v; }); }); return rg; },
+          setValue(v) { data[r - 1] = data[r - 1] || []; data[r - 1][c - 1] = v; return rg; }, setFontWeight() { return rg; }, setBackground() { return rg; } };
+        return rg;
+      } };
+    return sh;
+  };
+  const HEAD = ["ประทับเวลา", "เครื่องจักร", "ผู้ขอ", "ผลิตภัณฑ์/สูตรที่เกี่ยวข้อง", "วันที่เริ่มใช้สูตรใหม่", "หน่วยของสัดส่วน",
+    "วัตถุดิบ 1", "สัดส่วนเดิม 1", "สัดส่วนใหม่ 1", "วัตถุดิบ 2", "สัดส่วนเดิม 2", "สัดส่วนใหม่ 2", "วัตถุดิบ 3", "สัดส่วนเดิม 3", "สัดส่วนใหม่ 3",
+    "วัตถุดิบ 4", "สัดส่วนเดิม 4", "สัดส่วนใหม่ 4", "วัตถุดิบ 5", "สัดส่วนเดิม 5", "สัดส่วนใหม่ 5", "วัตถุดิบ 6", "สัดส่วนเดิม 6", "สัดส่วนใหม่ 6",
+    "เหตุผล/จุดประสงค์", "ผลกระทบต่อคุณภาพ/ข้อควรระวัง"];
+  const row = (o) => { const r = new Array(HEAD.length).fill(""); Object.keys(o).forEach((k) => { r[HEAD.indexOf(k)] = o[k]; }); return r; };
+  const R1 = row({ "ประทับเวลา": new Date("2026-11-20T03:15:00Z"), "เครื่องจักร": "Hot and cold mixer 2", "ผู้ขอ": "ช่างอทิป", "ผลิตภัณฑ์/สูตรที่เกี่ยวข้อง": "SPC Click lock",
+    "วันที่เริ่มใช้สูตรใหม่": new Date("2026-12-01T00:00:00Z"), "หน่วยของสัดส่วน": "%", "วัตถุดิบ 1": "recycle", "สัดส่วนเดิม 1": 19, "สัดส่วนใหม่ 1": "25",
+    "วัตถุดิบ 2": "CaCO3", "สัดส่วนเดิม 2": "30", "สัดส่วนใหม่ 2": "28.5", "เหตุผล/จุดประสงค์": "ลดต้นทุนวัตถุดิบ", "ผลกระทบต่อคุณภาพ/ข้อควรระวัง": "ติดตามค่า Impact" });
+  const R2 = row({ "ประทับเวลา": new Date("2026-11-22T05:00:00Z"), "เครื่องจักร": "Hot and cold mixer 1", "ผู้ขอ": "ช่างวิชัย", "หน่วยของสัดส่วน": "กก./แบตช์",
+    "วัตถุดิบ 1": "ผงสี", "สัดส่วนเดิม 1": "", "สัดส่วนใหม่ 1": 2, "เหตุผล/จุดประสงค์": "เพิ่มสีใหม่" });
+  const BLANK = row({});
+  const cfgMap = {};
+  const mkEnv = (today) => {
+    const sheets = [mkSheet("เปลี่ยนสูตร", [HEAD, R1, BLANK, R2])];
+    const ss = { getId: () => "SS1", getSheets: () => sheets, getSheetByName: (n) => sheets.filter((x) => x.name === n)[0] || null,
+      insertSheet(n) { const x = mkSheet(n, []); sheets.push(x); return x; } };
+    const audits = [];
+    const g = {};
+    vm.runInNewContext(fs.readFileSync("gas/Code.gs", "utf8") + "\n" + fs.readFileSync("gas/Forms.gs", "utf8") + "\n" + fs.readFileSync("gas/FormulaMemo.gs", "utf8"), g);
+    g.ss_ = () => ss; g.fmToday_ = () => today; g.writeAudit_ = (a, id, d, who) => audits.push({ a, id, d: J(d), who });
+    g.LockService = { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) };
+    g.Utilities = { formatDate: (d) => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10), sleep() {} };
+    g.Logger = { log() {} };
+    g.cfg_ = (k, f) => (cfgMap[k] === undefined || cfgMap[k] === "" ? f : cfgMap[k]);
+    const USERS = { tech: { name: "ช่างเอ", r: 1 }, lead: { name: "หัวหน้าบี", r: 2 }, admin: { name: "ผจก.ซี", r: 3 } };
+    g.requireAuth_ = (tk, role) => { const u = USERS[tk]; if (!u) throw new Error("ต้องเข้าสู่ระบบก่อน"); if (u.r < (g.RANK[role] || 0)) throw new Error("บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้"); return { name: u.name, role: role }; };
+    return { g, ss, sheets, audits };
+  };
+
+  // ── ยังไม่มีชีตคำตอบ
+  let E = mkEnv("2026-11-28");
+  E.sheets.shift();
+  let p = J(E.g.apiFormulaList("lead"));
+  assert.ok(p.missing && p.reqs.length === 0, "ยังไม่มีชีตคำตอบ → missing ไม่ใช่ error");
+  assert.throws(() => E.g.apiFormulaIssue("lead", "r2|x"), /ยังไม่มีชีต "เปลี่ยนสูตร"/);
+
+  // ── อ่านคำตอบ
+  E = mkEnv("2026-11-28");
+  assert.throws(() => E.g.apiFormulaList("tech"), /ไม่มีสิทธิ์/, "ช่างดูหน้านี้ไม่ได้");
+  p = J(E.g.apiFormulaList("lead"));
+  assert.strictEqual(p.reqs.length, 2, "แถวว่างถูกข้าม");
+  assert.deepStrictEqual(p.reqs.map((r) => r.machine), ["Hot and cold mixer 1", "Hot and cold mixer 2"], "ใหม่สุดก่อน");
+  const q2 = p.reqs[1];
+  assert.deepStrictEqual([q2.row, q2.who, q2.product, q2.start, q2.unit, q2.lines.length], [2, "ช่างอทิป", "SPC Click lock", "2026-12-01", "%", 2]);
+  assert.ok(/^r2\|2026-11-20T03:15:00/.test(q2.key), "key = แถว + เวลาประทับ");
+  assert.deepStrictEqual(q2.lines, [{ name: "recycle", from: 19, to: 25 }, { name: "CaCO3", from: 30, to: 28.5 }], "ตัวเลขจากข้อความถูกแปลงเป็นตัวเลข");
+  assert.deepStrictEqual(p.reqs[0].lines, [{ name: "ผงสี", from: "", to: 2 }], "วัตถุดิบใหม่ ไม่มีสัดส่วนเดิม");
+  assert.strictEqual(p.reqs[0].unit, "กก./แบตช์");
+  assert.ok(p.reqs.every((r) => r.memo === null) && p.badCols.length === 0);
+  assert.ok(p.cfg.to === "ผจก.โรงงาน และ ฝ่ายบริหาร" && p.cfg.cc === "หัวหน้าแผนกควบคุมคุณภาพ" && p.cfg.approver1 === "ผจก.โรงงาน", "ค่าตั้งต้นตามตัวอย่าง MEMO");
+  assert.ok(g_has(E.g.configDefaults_(), ["MEMO ถึง", "MEMO สำเนาถึง", "MEMO ผู้อนุมัติ 1", "MEMO ผู้อนุมัติ 2"]), "ค่า MEMO อยู่ในหน้าตั้งค่า (แก้ได้)");
+  function g_has(rows, keys) { const have = rows.map((r) => r[0]); return keys.every((k) => have.includes(k)); }
+
+  // ── ขาดคอลัมน์ที่จำเป็น → แจ้งชัด
+  const E0 = mkEnv("2026-11-28");
+  E0.sheets[0].data[0][2] = "ชื่อผู้ขอ";
+  assert.deepStrictEqual(J(E0.g.apiFormulaList("lead")).badCols, ["ผู้ขอ"]);
+  assert.throws(() => E0.g.apiFormulaIssue("lead", q2.key), /ขาดคอลัมน์: ผู้ขอ/);
+
+  // ── ออก MEMO
+  assert.throws(() => E.g.apiFormulaIssue("tech", q2.key), /ไม่มีสิทธิ์/);
+  assert.throws(() => E.g.apiFormulaIssue("lead", "r9|nope"), /ไม่พบคำขอนี้/);
+  p = J(E.g.apiFormulaIssue("lead", q2.key));
+  const m1 = p.reqs.find((r) => r.key === q2.key).memo;
+  assert.deepStrictEqual([m1.no, m1.status, m1.issuedAt, m1.issuedBy], ["MEMO-สูตร-69-001", "รอเซ็น", "2026-11-28", "หัวหน้าบี"], "เลข = MEMO-สูตร-<พ.ศ. 2 หลัก>-<ลำดับ 3 หลัก>");
+  const led = E.ss.getSheetByName("MEMO-สูตร");
+  assert.deepStrictEqual(J(led.data[0]), J(E.g.MEMO_HEAD), "สมุดสร้างเองพร้อมหัวคอลัมน์");
+  assert.strictEqual(led.data[1][7], "รอเซ็น");
+  assert.ok(E.audits.some((a) => a.a === "ออก MEMO เปลี่ยนสูตร" && a.id === "MEMO-สูตร-69-001"), "ลง Audit");
+  assert.throws(() => E.g.apiFormulaIssue("lead", q2.key), /ออก MEMO แล้ว \(MEMO-สูตร-69-001 · รอเซ็น\)/, "กดซ้ำ/สองคนพร้อมกัน → ใบเดียว");
+  p = J(E.g.apiFormulaIssue("lead", p.reqs[0].key));
+  assert.strictEqual(p.reqs[0].memo.no, "MEMO-สูตร-69-002", "ลำดับต่อกัน");
+
+  // ── สำเนา: แก้ชีตหลังออก MEMO ต้องไม่เปลี่ยนเอกสาร
+  E.sheets[0].data[1][HEAD.indexOf("เหตุผล/จุดประสงค์")] = "เปลี่ยนเหตุผลทีหลัง";
+  E.sheets[0].data[1][HEAD.indexOf("สัดส่วนใหม่ 1")] = 99;
+  p = J(E.g.apiFormulaList("lead"));
+  const sn = p.memos.find((m) => m.no === "MEMO-สูตร-69-001").snap;
+  assert.strictEqual(sn.reason, "ลดต้นทุนวัตถุดิบ", "MEMO ที่ออกแล้วใช้ข้อมูลตอนออก ไม่ตามชีตที่ถูกแก้");
+  assert.deepStrictEqual(sn.lines[0], { name: "recycle", from: 19, to: 25 });
+  assert.ok(sn.cfg.company && sn.cfg.approver1 === "ผจก.โรงงาน" && sn.issuedBy === "หัวหน้าบี" && sn.requestedAt.startsWith("2026-11-20"), "ถ่ายค่าหัวกระดาษ/ผู้ออกไว้ด้วย");
+  E.sheets[0].data[1][HEAD.indexOf("เหตุผล/จุดประสงค์")] = "ลดต้นทุนวัตถุดิบ"; E.sheets[0].data[1][HEAD.indexOf("สัดส่วนใหม่ 1")] = "25";
+
+  // ── ลงผลเซ็น
+  const D = (extra) => Object.assign({ by: "คุณสมศักดิ์ (ผจก.โรงงาน)", date: "2026-11-28", note: "" }, extra);
+  assert.throws(() => E.g.apiFormulaDecide("lead", "MEMO-สูตร-69-001", "อนุมัติ", D()), /ไม่มีสิทธิ์/, "หัวหน้างานลงผลเซ็นไม่ได้ (ผู้จัดการ/แอดมินขึ้นไป)");
+  assert.throws(() => E.g.apiFormulaDecide("admin", "MEMO-สูตร-69-001", "ก็ได้", D()), /ผลต้องเป็น/);
+  assert.throws(() => E.g.apiFormulaDecide("admin", "MEMO-สูตร-69-001", "อนุมัติ", D({ by: " " })), /ชื่อผู้ลงนาม/);
+  assert.throws(() => E.g.apiFormulaDecide("admin", "MEMO-สูตร-69-001", "อนุมัติ", D({ date: "2026-12-01" })), /อนาคต/);
+  assert.throws(() => E.g.apiFormulaDecide("admin", "MEMO-สูตร-69-001", "อนุมัติ", D({ date: "28/11/2026" })), /วันที่เซ็นไม่ถูกต้อง/);
+  assert.throws(() => E.g.apiFormulaDecide("admin", "MEMO-สูตร-69-001", "ไม่อนุมัติ", D()), /ต้องใส่เหตุผล/, "ไม่อนุมัติต้องมีเหตุผล");
+  assert.throws(() => E.g.apiFormulaDecide("admin", "MEMO-สูตร-69-999", "อนุมัติ", D()), /ไม่พบ MEMO/);
+  p = J(E.g.apiFormulaDecide("admin", "MEMO-สูตร-69-001", "อนุมัติ", D()));
+  const ok1 = p.memos.find((m) => m.no === "MEMO-สูตร-69-001");
+  assert.deepStrictEqual([ok1.status, ok1.decidedBy, ok1.decidedAt], ["อนุมัติ", "คุณสมศักดิ์ (ผจก.โรงงาน)", "2026-11-28"]);
+  assert.strictEqual(ok1.issuedBy, "หัวหน้าบี", "ลงผลแล้วชื่อผู้ออกไม่ถูกทับ");
+  assert.ok(E.audits.some((a) => a.a === "ลงผลเซ็น MEMO เปลี่ยนสูตร" && a.d[0].oldValue === "รอเซ็น" && /อนุมัติ/.test(a.d[0].newValue)), "ลง Audit ค่าเดิม → ใหม่");
+  assert.throws(() => E.g.apiFormulaDecide("admin", "MEMO-สูตร-69-001", "ไม่อนุมัติ", D({ note: "x" })), /ลงผลซ้ำ\/แก้ไม่ได้/, "ลงผลแล้วล็อก");
+  assert.throws(() => E.g.apiFormulaVoid("lead", "MEMO-สูตร-69-001", "ออกผิด"), /ยกเลิกไม่ได้/, "ใบที่อนุมัติแล้วยกเลิกไม่ได้");
+  assert.throws(() => E.g.apiFormulaIssue("lead", q2.key), /ออก MEMO แล้ว \(MEMO-สูตร-69-001 · อนุมัติ\)/, "อนุมัติแล้วออกใบใหม่ให้คำขอเดิมไม่ได้");
+  p = J(E.g.apiFormulaDecide("admin", "MEMO-สูตร-69-002", "ไม่อนุมัติ", D({ note: "รอผลทดสอบ Impact" })));
+  assert.deepStrictEqual([p.reqs[0].memo.status, p.reqs[0].memo.note], ["ไม่อนุมัติ", "รอผลทดสอบ Impact"]);
+  assert.throws(() => E.g.apiFormulaIssue("lead", p.reqs[0].key), /ออก MEMO แล้ว/, "ไม่อนุมัติ = คำขอปิด (ให้ช่างกรอกใหม่) ไม่ออกใบซ้ำ");
+
+  // ── ยกเลิก + ออกใหม่ (เลขเดิมไม่ถูกใช้ซ้ำ)
+  const E2 = mkEnv("2026-11-28");
+  const k1 = J(E2.g.apiFormulaList("lead")).reqs[1].key;
+  E2.g.apiFormulaIssue("lead", k1);
+  assert.throws(() => E2.g.apiFormulaVoid("tech", "MEMO-สูตร-69-001", "x"), /ไม่มีสิทธิ์/);
+  assert.throws(() => E2.g.apiFormulaVoid("lead", "MEMO-สูตร-69-001", "  "), /เหตุผลที่ยกเลิก/);
+  p = J(E2.g.apiFormulaVoid("lead", "MEMO-สูตร-69-001", "กรอกวัตถุดิบผิดตัว"));
+  assert.deepStrictEqual([p.reqs[1].memo.status, p.reqs[1].memo.note], ["ยกเลิก", "กรอกวัตถุดิบผิดตัว"]);
+  assert.throws(() => E2.g.apiFormulaVoid("lead", "MEMO-สูตร-69-001", "ซ้ำ"), /ยกเลิกไม่ได้/);
+  p = J(E2.g.apiFormulaIssue("lead", k1));
+  assert.strictEqual(p.reqs[1].memo.no, "MEMO-สูตร-69-002", "ออกใหม่ได้เลขใหม่ ไม่ใช้เลขของใบที่ยกเลิก");
+  assert.strictEqual(p.memos.length, 2, "ใบที่ยกเลิกยังอยู่ในสมุด (หลักฐาน)");
+
+  // ── ข้อมูลไม่ครบ ออกไม่ได้
+  const E3 = mkEnv("2026-11-28");
+  E3.sheets[0].data[1][HEAD.indexOf("เหตุผล/จุดประสงค์")] = "";
+  const kk = J(E3.g.apiFormulaList("lead")).reqs[1].key;
+  assert.throws(() => E3.g.apiFormulaIssue("lead", kk), /เหตุผล/);
+  E3.sheets[0].data[1][HEAD.indexOf("เหตุผล/จุดประสงค์")] = "ok"; E3.sheets[0].data[1][HEAD.indexOf("สัดส่วนใหม่ 1")] = ""; E3.sheets[0].data[1][HEAD.indexOf("สัดส่วนเดิม 1")] = "";
+  assert.throws(() => E3.g.apiFormulaIssue("lead", kk), /ไม่มีทั้งสัดส่วนเดิมและสัดส่วนใหม่/);
+  E3.sheets[0].data[1][HEAD.indexOf("วัตถุดิบ 1")] = ""; E3.sheets[0].data[1][HEAD.indexOf("วัตถุดิบ 2")] = "";
+  assert.throws(() => E3.g.apiFormulaIssue("lead", kk), /ไม่มีรายการวัตถุดิบ/);
+
+  // ── ข้ามปี: ลำดับเริ่มใหม่ · ปี พ.ศ. 2 หลักมีเลขศูนย์นำ
+  const E4 = mkEnv("2027-01-05");
+  const k4 = J(E4.g.apiFormulaList("lead")).reqs[1].key;
+  assert.strictEqual(J(E4.g.apiFormulaIssue("lead", k4)).reqs[1].memo.no, "MEMO-สูตร-70-001");
+  const E5 = mkEnv("2026-11-28");
+  E5.g.apiFormulaIssue("lead", J(E5.g.apiFormulaList("lead")).reqs[1].key);
+  E5.g.fmToday_ = () => "2027-01-05";
+  assert.strictEqual(J(E5.g.apiFormulaIssue("lead", J(E5.g.apiFormulaList("lead")).reqs[0].key)).reqs[0].memo.no, "MEMO-สูตร-70-001", "ปีใหม่เริ่มลำดับ 001 ใหม่ (ปีเก่าไม่ปน)");
+
+  // ── ค่าหัวกระดาษแก้ได้ในหน้าตั้งค่า และถูกถ่ายลงใบตอนออก
+  cfgMap["MEMO ถึง"] = "ผจก.โรงงาน"; cfgMap["MEMO ผู้อนุมัติ 2"] = "กรรมการผู้จัดการ";
+  const E6 = mkEnv("2026-11-28");
+  const p6 = J(E6.g.apiFormulaIssue("lead", J(E6.g.apiFormulaList("lead")).reqs[1].key));
+  assert.deepStrictEqual([p6.memos[0].snap.cfg.to, p6.memos[0].snap.cfg.approver2], ["ผจก.โรงงาน", "กรรมการผู้จัดการ"]);
+  delete cfgMap["MEMO ถึง"]; delete cfgMap["MEMO ผู้อนุมัติ 2"];
+
+  // ── สูตรหลุดลงชีต: ชื่อที่ขึ้นต้น = ถูกกัน
+  const E7 = mkEnv("2026-11-28");
+  E7.sheets[0].data[1][HEAD.indexOf("ผู้ขอ")] = '=HYPERLINK("http://x")';
+  E7.g.apiFormulaIssue("lead", J(E7.g.apiFormulaList("lead")).reqs[1].key);
+  assert.strictEqual(E7.ss.getSheetByName("MEMO-สูตร").data[1][6][0], "'", "ผู้ขอที่ขึ้นต้นด้วย = ไม่กลายเป็นสูตรในสมุด MEMO");
+
+  // ── ตัวสร้างฟอร์ม: ชื่อคำถามต้องตรงกับที่ระบบอ่าน
+  const spec = E.g.formulaFormSpec_(["Hot and cold mixer 1", "Hot and cold mixer 2"]);
+  const titles = spec.filter((x) => x.kind !== "section").map((x) => x.title);
+  const need = [E.g.FORMULA_Q.machine, E.g.FORMULA_Q.who, E.g.FORMULA_Q.reason, E.g.FORMULA_Q.start, E.g.FORMULA_Q.unit, E.g.FORMULA_Q.product, E.g.FORMULA_Q.impact];
+  for (let n = 1; n <= 6; n++) need.push("วัตถุดิบ " + n, "สัดส่วนเดิม " + n, "สัดส่วนใหม่ " + n);
+  assert.deepStrictEqual(J(titles).sort(), J(need).sort(), "ข้อถามในฟอร์ม = คอลัมน์ที่หน้าจออ่านทุกตัว ไม่ขาดไม่เกิน");
+  assert.deepStrictEqual(J(spec.filter((x) => x.required).map((x) => x.title)), ["เครื่องจักร", "ผู้ขอ", "หน่วยของสัดส่วน", "วัตถุดิบ 1", "เหตุผล/จุดประสงค์"], "บังคับกรอกเฉพาะที่ MEMO ต้องใช้");
+  assert.strictEqual(titles.filter((t) => /^วัตถุดิบ \d$/.test(t)).length, 6);
+  assert.deepStrictEqual(Array.from(new Set(titles)).length, titles.length, "ชื่อคำถามไม่ซ้ำ (หัวคอลัมน์ซ้ำจะอ่านผิดช่อง)");
+
+  const F = mkEnv("2026-11-28");
+  F.sheets.shift();                                                   // ยังไม่มีชีตคำตอบ
+  F.g.machines_ = () => [{ name: "Extrusion 1" }, { name: "Hot and cold mixer 1" }, { name: "Hot and cold mixer 2" }, { name: "UV 1" }];
+  const items = [], formsMade = [];
+  const chain = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : (...a) => { t.calls = (t.calls || []).concat([[k, a]]); return chain(t); }) });
+  const mkItem = (kind) => { const it = chain({ kind }); items.push(it); return it; };
+  const form = chain({ getId: () => "FORM1", getPublishedUrl: () => "https://forms.test/p", getEditUrl: () => "https://forms.test/e",
+    addListItem: () => mkItem("list"), addMultipleChoiceItem: () => mkItem("radio"), addDateItem: () => mkItem("date"), addParagraphTextItem: () => mkItem("para"),
+    addTextItem: () => mkItem("text"), addSectionHeaderItem: () => { const it = chain({ kind: "section" }); items.push(it); return it; },
+    setDestination(t, id) { F.sheets.push(Object.assign(mkSheet("การตอบแบบฟอร์ม 1", [HEAD]), { formUrl: "https://forms.test/e/FORM1" })); return form; } });
+  F.g.FormApp = { create: (t) => { formsMade.push(t); return form; }, DestinationType: { SPREADSHEET: 1 },
+                  createTextValidation: () => chain({ build: () => ({}) }) };
+  const out = F.g.makeFormulaForm();
+  assert.ok(/ลิงก์กรอก: https:\/\/forms\.test\/p/.test(out) && /ตัวเลือกเครื่อง 2 เครื่อง/.test(out), "สรุปมีลิงก์ฟอร์ม และตัวเลือกเครื่องเฉพาะเครื่องผสม: " + out);
+  assert.strictEqual(formsMade.length, 1);
+  assert.ok(F.ss.getSheetByName("เปลี่ยนสูตร"), "แท็บคำตอบถูกเปลี่ยนชื่อเป็น เปลี่ยนสูตร ให้เอง");
+  assert.strictEqual(F.ss.getSheetByName("ทะเบียนฟอร์ม").data.length, 2, "ลงทะเบียนฟอร์มไว้ (ไม่กลายเป็นใบกำพร้า)");
+  const again = F.g.makeFormulaForm();
+  assert.ok(/มีฟอร์มแล้ว/.test(again) && formsMade.length === 1, "รันซ้ำไม่สร้างฟอร์มซ้ำ");
+  F.g.machines_ = () => [];
+  const F2 = mkEnv("2026-11-28"); F2.g.machines_ = () => [];
+  assert.throws(() => F2.g.makeFormulaForm(), /ไม่มีเครื่องจักรในทะเบียน/);
+}
+
+// ═══ เปลี่ยนสูตรผลิต (หน้าเว็บ): ประโยค/ตาราง/MEMO A4 — ตัดฟังก์ชันจริงจาก app.html มารัน ═══
+{
+  const html = fs.readFileSync("gas/app.html", "utf8");
+  const src = html.slice(html.indexOf("const FX = { data: null"), html.indexOf("const fxFind = "));
+  assert.ok(src.length > 2500 && src.includes("function formulaMemoHtml"), "ไม่พบบล็อกตัวสร้าง MEMO");
+  const ctx = vm.createContext({ esc: (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])) });
+  vm.runInContext(src + "\nthis.api = { fxThDate, fxLine, fxSentence, fxSummary, formulaMemoHtml };", ctx);
+  const A = ctx.api, J = (o) => JSON.parse(JSON.stringify(o));
+
+  // วันที่แบบ MEMO เดิม: "6 สิงหาคม 69"
+  assert.strictEqual(A.fxThDate("2026-08-06"), "6 สิงหาคม 69");
+  assert.strictEqual(A.fxThDate("2026-11-28T03:00:00.000Z"), "28 พฤศจิกายน 69");
+  assert.strictEqual(A.fxThDate("2027-01-05"), "5 มกราคม 70", "ข้ามปี พ.ศ. 2 หลัก");
+  assert.deepStrictEqual(["", null, "2026-13-01", "abc"].map(A.fxThDate), ["", "", "", ""], "ว่าง/เดือนเพี้ยน = ว่าง ไม่ขึ้น undefined");
+
+  // ชนิดการเปลี่ยน
+  const kinds = [[19, 25], [30, 28.5], [5, 5], ["", 2], [3, ""], ["ไม่เกิน 5", 6], ["x", "x"]].map(([a, b]) => A.fxLine({ from: a, to: b }).kind);
+  assert.deepStrictEqual(J(kinds), ["up", "down", "same", "new", "drop", "text", "same"]);
+  assert.strictEqual(A.fxLine({ from: 0.1, to: 0.3 }).delta, 0.2, "ผลต่างทศนิยมปัดสองตำแหน่ง ไม่ขึ้น 0.19999999999999998");
+
+  // ประโยค — ตรงกับตัวอย่าง "recycle จากเดิม 19% เพิ่มขึ้นเป็น 25%"
+  assert.strictEqual(A.fxSentence([{ name: "recycle", from: 19, to: 25 }], "%"), "recycle จากเดิม 19% เพิ่มขึ้นเป็น 25%");
+  assert.strictEqual(A.fxSentence([{ name: "recycle", from: 19, to: 25 }, { name: "CaCO3", from: 30, to: 28.5 }], "%"), "recycle จากเดิม 19% เพิ่มขึ้นเป็น 25% และ CaCO3 จากเดิม 30% ลดลงเป็น 28.5%");
+  assert.strictEqual(A.fxSentence([{ name: "A", from: 1, to: 2 }, { name: "B", from: 3, to: 4 }, { name: "C", from: 6, to: 5 }], "%"), "A จากเดิม 1% เพิ่มขึ้นเป็น 2%, B จากเดิม 3% เพิ่มขึ้นเป็น 4% และ C จากเดิม 6% ลดลงเป็น 5%");
+  assert.strictEqual(A.fxSentence([{ name: "ผงสี", from: "", to: 2 }, { name: "สารเก่า", from: 1.5, to: "" }], "กก./แบตช์"), "เพิ่ม ผงสี ในสูตรที่ 2 กก./แบตช์ และ เลิกใช้ สารเก่า (เดิม 1.5 กก./แบตช์)", "หน่วยที่ไม่ใช่ % มีเว้นวรรค");
+  assert.strictEqual(A.fxSentence([{ name: "X", from: 5, to: 5 }], "%"), "ปรับสูตรการผลิต", "ไม่มีตัวที่เปลี่ยนจริง → ข้อความกลาง ไม่ว่าง");
+  assert.strictEqual(A.fxSummary({ unit: "%", lines: [{ name: "recycle", from: 19, to: 25 }, { name: "CaCO3", from: 30, to: 28.5 }, { name: "PVC", from: 40, to: 41 }, { name: "คงที่", from: 1, to: 1 }] }), "recycle 19→25% · CaCO3 30→28.5% +1", "สรุปสั้น: 2 รายการแรก + จำนวนที่เหลือ · ตัวที่ไม่เปลี่ยนไม่นับ");
+
+  // MEMO A4
+  const memo = { no: "MEMO-สูตร-69-007", snap: { machine: "Hot and cold mixer 2", who: "ช่างอทิป", product: "SPC Click lock", start: "2026-12-01", unit: "%", reason: "ลดต้นทุนวัตถุดิบ",
+    impact: "ติดตามค่า Impact", lines: [{ name: "recycle", from: 19, to: 25 }, { name: "CaCO3", from: 30, to: 30 }], issuedAt: "2026-08-06", issuedBy: "หัวหน้าบี",
+    cfg: { to: "ผจก.โรงงาน และ ฝ่ายบริหาร", cc: "หัวหน้าแผนกควบคุมคุณภาพ", approver1: "ผจก.โรงงาน", approver2: "ผู้บริหาร", company: "ACME CO.,LTD." } } };
+  const h = A.formulaMemoHtml(memo, "data:image/png;base64,AAAA");
+  const need = ["MEMO-สูตร-69-007", ">MEMO<", "ขอปรับเปลี่ยนสูตรการผลิต · Hot and cold mixer 2 · SPC Click lock", "ผจก.โรงงาน และ ฝ่ายบริหาร", "หัวหน้าแผนกควบคุมคุณภาพ", "6 สิงหาคม 69",
+    "สูตรการผลิตใหม่", "recycle จากเดิม 19% เพิ่มขึ้นเป็น 25%", "จุดประสงค์เพื่อ ลดต้นทุนวัตถุดิบ", "ข้อควรระวัง/ผลกระทบ: ติดตามค่า Impact", "กำหนดเริ่มใช้สูตรใหม่ 1 ธันวาคม 69",
+    "พิจารณาเพื่อปรับเปลี่ยนสูตรการผลิต", "จึงเรียนมาเพื่อทราบและโปรดอนุมัติ", "ACME CO.,LTD.", 'class="fmemo-logo"', "▲ 6", "เท่าเดิม", "(ช่างอทิป)", "(หัวหน้าบี)"];
+  need.forEach((t) => assert.ok(h.includes(t), "MEMO ต้องมี: " + t));
+  assert.strictEqual((h.match(/class="fmemo-sig"/g) || []).length, 4, "ช่องเซ็น 4 ช่อง");
+  assert.deepStrictEqual((h.match(/<b>(ผู้อนุมัติ|ผู้ขออนุมัติ)<\/b>/g) || []).map((x) => x.replace(/<\/?b>/g, "")), ["ผู้อนุมัติ", "ผู้อนุมัติ", "ผู้ขออนุมัติ", "ผู้ขออนุมัติ"], "ผู้อนุมัติ 2 · ผู้ขออนุมัติ 2 ตามตัวอย่าง");
+  assert.ok(h.indexOf("ผจก.โรงงาน</div>") > 0 && h.includes(">ผู้บริหาร</div>"), "ตำแหน่งผู้อนุมัติมาจากค่าตั้งต้นที่ถ่ายไว้");
+  assert.ok(!A.formulaMemoHtml(memo, "").includes("fmemo-logo"), "ไม่มีโลโก้ = ไม่วาดรูปเปล่า");
+  // ข้อความจากช่างถูก escape — ฟอร์มเปิดให้ช่างพิมพ์อะไรก็ได้
+  const evil = J(memo); evil.snap.reason = '<img src=x onerror="alert(1)">'; evil.snap.lines[0].name = "<b>x</b>"; evil.snap.machine = '"><script>';
+  const he = A.formulaMemoHtml(evil, "");
+  assert.ok(!/<img src=x|<script>|<b>x<\/b>/.test(he) && he.includes("&lt;img src=x"), "ข้อความช่างถูก escape ในเอกสาร");
+}
+
 Promise.all(PENDING).then(() => console.log("OK — ผ่านทั้งหมด"), (e) => { console.error(e); process.exit(1); });
