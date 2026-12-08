@@ -1219,7 +1219,7 @@ if (fs.existsSync("gas/KpiTemplate.gs")) {
   const idx = fs.readFileSync("gas/index.html", "utf8");
   const tags = idx.match(/<\?[\s\S]*?\?>/g) || [];
   const allowed = ['<?!= include("tw") ?>', '<?!= include("styles") ?>',
-                   '<?= prefillMachine ?>', '<?= plantUrl ?>', '<?= systemName ?>', '<?= tvFlag ?>', '<?= tvKey ?>', '<?!= include("app") ?>', '<?!= include("guide") ?>', '<?!= include("festival") ?>', '<?= festOn ?>', '<?= festForce ?>', '<?= keepDays ?>'];
+                   '<?= prefillMachine ?>', '<?= plantUrl ?>', '<?= systemName ?>', '<?= tvFlag ?>', '<?= tvKey ?>', '<?!= include("app") ?>', '<?!= include("guide") ?>', '<?!= include("festival") ?>', '<?!= include("tour") ?>', '<?= festOn ?>', '<?= festForce ?>', '<?= keepDays ?>'];
   /* tw ต้องมา "หลัง" styles — ตัว CDN เดิมฉีด <style> เข้ามาทีหลังเสมอ ทั้งไฟล์เขียนบนสมมติฐานนั้น
      เคยสลับมาไว้ข้างหน้าแล้วพังทันที: .hidden กับ .tab-btn specificity เท่ากัน ลำดับเป็นตัวตัดสิน
      .tab-btn{display:flex} ชนะ เมนูที่ต้องซ่อนตอนไม่ล็อกอินโผล่หมด จุดแดงกระดิ่งค้างติด */
@@ -1819,6 +1819,83 @@ assert.ok(!hasName(undefined, "ช่างชล"));
   const adminJs = app.slice(app.indexOf("const ADM = "), app.indexOf("async function rdAccess()"));
   assert.ok(!/type="password"/.test(adminJs) && !/LINE_TOKEN["'`]\s*,/.test(adminJs), "หน้านี้ไม่รับรหัสลับ");
   assert.ok(!/(^|[^:])\/\/[^\n]*\bfetch|\bhttp:\/\//.test(adminJs.replace(/\/\*[\s\S]*?\*\//g, "")), "ไม่มีสแลชคู่ในโค้ดที่ HtmlService จะตัดทิ้ง");
+}
+
+/* ═══ รูปโปรไฟล์พนักงาน: อัปโหลดเอง/แอดมินแทน · เก็บไฟล์ใน Drive แบบไม่แชร์ · อ่านเป็น data URI · TV ไม่เห็น ═══ */
+{
+  const code = fs.readFileSync("gas/Code.gs", "utf8");
+  const HEAD = ["อีเมล", "ชื่อ-นามสกุล", "บทบาท", "ใช้งาน", "PIN", "SALT", "FAILED", "LOCKED", "รูป", "ชื่อเดิมที่เคยใช้", "สถานีประจำ", "สิทธิ์เสริม"];
+  const mk = () => {
+    const g = {}; vm.runInNewContext(code, g);
+    const data = [HEAD.slice(),
+      ["a@x.com", "ช่างเอ", "TECH", "ใช่", "", "", 0, "", "", "", "", ""],
+      ["b@x.com", "ช่างบี", "TECH", "ใช่", "", "", 0, "", "", "", "", ""],
+      ["c@x.com", "ช่างซี", "TECH", "ไม่", "", "", 0, "", "", "", "", ""]];
+    const sh = { getDataRange: () => ({ getValues: () => data.map((r) => r.slice()) }),
+      getRange: (r, c) => ({ setValue(v) { data[r - 1][c - 1] = v; } }) };
+    const files = {}, created = [], trashed = [], audits = [];
+    let n = 0;
+    g.sheet_ = () => sh;
+    g.readSheet_ = () => data.slice(1).map((r) => Object.fromEntries(HEAD.map((h, i) => [h, r[i]])));
+    g.DriveApp = {
+      getFoldersByName: () => ({ hasNext: () => true, next: () => ({ createFile: (blob) => { const id = "FILEID" + (++n) + "x".repeat(24); const f = { id, name: blob.name, type: blob.type, bytes: blob.bytes };
+          files[id] = f; created.push(f); return { getUrl: () => "https://drive.google.com/file/d/" + id + "/view" }; } }) }),
+      createFolder: () => { throw new Error("ต้องใช้โฟลเดอร์เดิมที่มีอยู่"); },
+      getFileById: (id) => { const f = files[id]; if (!f) throw new Error("no file"); return { getName: () => f.name, setTrashed: () => trashed.push(id),
+        getBlob: () => ({ getContentType: () => f.type, getBytes: () => f.bytes }) }; }
+    };
+    g.Utilities = { newBlob: (bytes, type, name) => ({ bytes, type, name }), base64Decode: (s) => Buffer.from(s, "base64"),
+      base64Encode: (b) => Buffer.from(b).toString("base64"), getUuid: () => "u" };
+    g.SpreadsheetApp = { flush() {} };
+    g.LockService = { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) };
+    g.CacheService = { getScriptCache: () => ({ get: () => null, put: () => {} }) };
+    g.writeAudit_ = (a, t, d, who) => audits.push({ a, d: JSON.parse(JSON.stringify(d)), who });
+    g.requireAuth_ = (tk) => {
+      if (tk === "tv") throw new Error("บัญชี TV ดูข้อมูลได้อย่างเดียว");
+      if (tk === "admin") return { email: "admin@x.com", name: "แอดมิน", role: "ADMIN" };
+      return { email: tk + "@x.com", name: "ช่าง" + tk, role: "TECH" };
+    };
+    return { g, data, files, created, trashed, audits };
+  };
+  const JPG = "data:image/jpeg;base64," + Buffer.from("fakejpeg").toString("base64");
+  const m = mk();
+
+  // ตัวเอง: email ว่าง = ของตัวเอง · ไฟล์ลง Drive ไม่แชร์ · ช่อง "รูป" เก็บลิงก์ · ลง Audit
+  assert.strictEqual(m.g.apiSetUserPhoto("a", "", JPG).name, "ช่างเอ");
+  assert.ok(/^https:\/\/drive\.google\.com\/file\/d\/FILEID1/.test(m.data[1][8]), "ช่อง รูป เก็บลิงก์ไฟล์");
+  assert.ok(m.created[0].name.startsWith("user-a@x.com-") && m.created[0].type === "image/jpeg");
+  assert.strictEqual(m.audits.length, 1);
+  assert.ok(!/setSharing/.test(code.slice(code.indexOf("function apiSetUserPhoto"), code.indexOf("function apiUserPhotos"))), "ห้ามเปิดแชร์ไฟล์รูปพนักงาน");
+
+  // เปลี่ยนซ้ำ: ไฟล์เก่าที่ระบบสร้าง (ชื่อ user-) ลงถังขยะ
+  m.g.apiSetUserPhoto("a", "a@x.com", JPG);
+  assert.deepStrictEqual(m.trashed, [m.created[0].id], "รูปเก่าที่ระบบสร้างเอง ย้ายลงถังขยะ");
+  // ลิงก์ที่คนวางเอง (ชื่อไฟล์ไม่ใช่ user-) ไม่แตะ
+  m.files["OWNFILE" + "y".repeat(25)] = { id: "OWNFILE" + "y".repeat(25), name: "selfie.jpg", type: "image/jpeg", bytes: Buffer.from("x") };
+  m.data[2][8] = "https://drive.google.com/file/d/OWNFILE" + "y".repeat(25) + "/view";
+  m.g.apiSetUserPhoto("admin", "b@x.com", JPG);
+  assert.strictEqual(m.trashed.length, 1, "ไฟล์ที่คนอื่นวางลิงก์ไว้ห้ามลบ");
+
+  // สิทธิ์: คนอื่นเปลี่ยนรูปของคนอื่นไม่ได้ · ADMIN ทำแทนได้ · TV ไม่ได้
+  assert.throws(() => m.g.apiSetUserPhoto("a", "b@x.com", JPG), /เฉพาะรูปของตัวเอง/);
+  assert.throws(() => m.g.apiSetUserPhoto("tv", "", JPG), /TV/);
+  assert.throws(() => m.g.apiSetUserPhoto("admin", "ghost@x.com", JPG), /ไม่พบผู้ใช้/);
+  // ไฟล์ผิดชนิด/ใหญ่เกิน ไม่เขียนอะไร
+  const before = JSON.stringify(m.data), nCreated = m.created.length;
+  assert.throws(() => m.g.apiSetUserPhoto("a", "", "data:image/svg+xml;base64,AAAA"), /PNG \/ JPG \/ WEBP/);
+  assert.throws(() => m.g.apiSetUserPhoto("a", "", "data:text/html;base64,AAAA"), /PNG/);
+  assert.throws(() => m.g.apiSetUserPhoto("a", "", "data:image/jpeg;base64," + "A".repeat(Math.ceil(m.g.USER_PHOTO_MAX / 0.75) + 8)), /รูปใหญ่เกิน/);
+  assert.strictEqual(JSON.stringify(m.data), before); assert.strictEqual(m.created.length, nCreated);
+
+  // อ่าน: ต้องล็อกอิน · TV ไม่ได้ · เฉพาะบัญชีที่ใช้งาน · ไฟล์ที่เปิดไม่ได้ข้าม ไม่ล้มทั้งรายการ
+  const ph = m.g.apiUserPhotos("a").photos;
+  assert.ok(ph["ช่างเอ"].startsWith("data:image/jpeg;base64,"), "คืนเป็น data URI");
+  assert.ok(!("ช่างซี" in ph), "บัญชีที่ปิดใช้งานไม่ต้องส่งรูป");
+  assert.ok(!("ช่างบี" in ph) || ph["ช่างบี"], "ไฟล์ของบีเป็นลิงก์ที่มีอยู่จริง");
+  assert.throws(() => m.g.apiUserPhotos("tv"), /TV/, "รูปพนักงานไม่ขึ้นทีวี");
+  m.data[2][8] = "https://drive.google.com/file/d/GONE" + "z".repeat(25) + "/view";
+  assert.ok(!("ช่างบี" in m.g.apiUserPhotos("a").photos), "ไฟล์หาย = ข้าม (ใช้อักษรย่อแทน)");
+  assert.ok(!/photoUrl_/.test(code), "ไม่ส่งลิงก์รูปไปกับ token ตอนล็อกอินอีก");
 }
 
 /* ═══ ผู้ใช้และสิทธิ์ (แอดมินเท่านั้น): กันล็อกตัวเอง · ไม่แตะ PIN · ชื่อเดิมเป็น alias · เพิ่ม/แก้/ปิด · Audit ═══ */
@@ -9476,6 +9553,20 @@ if (fs.readFileSync("gas/plant_layout.html", "utf8").includes("SCENERY:BEGIN")) 
   assert.strictEqual(calLead.canApprove, false);
   assert.strictEqual(calLead.pending.length, 0, "ช่างไม่ต้องเห็นคิวอนุมัติของทั้งโรงงาน");
   assert.strictEqual(calLead.pendingTotal, 0);
+
+  // ── 8b) กดรายการในปฏิทินแล้วเห็นหัวข้อตรวจ (อ่านอย่างเดียว ช่างเรียกได้) ──
+  {
+    const keep = gas.readSheet_;
+    gas.readSheet_ = () => [{ "เครื่องจักร": "Cut-Slot 1", "งาน PM": "ล้างฟิลเตอร์", "รอบ (วัน)": 30,
+                              "หัวข้อตรวจ": "ตรวจแรงดัน | 6-8 bar\nเป่าฝุ่น" }];
+    const c1 = gas.apiPmChecklist("tech", "PM-1");
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(c1.items)), [{ text: "ตรวจแรงดัน", spec: "6-8 bar" }, { text: "เป่าฝุ่น", spec: "" }]);
+    assert.strictEqual(c1.cycle, 30);
+    assert.strictEqual(gas.apiPmChecklist("tech", "PM-2").items.length, 0, "งานที่ไม่มีหัวข้อในแผน = รายการว่าง ไม่ error");
+    assert.throws(() => gas.apiPmChecklist("tech", "PM-999"), /ไม่พบรายการ PM/);
+    assert.throws(() => gas.apiPmChecklist("nobody", "PM-1"), /เข้าสู่ระบบ/);
+    gas.readSheet_ = keep;
+  }
 
   // ── 9) ชีตเก่า 13 คอลัมน์: เติมหัวใหม่เองตอนแตะครั้งแรก ไม่ต้องรอ upgradeSheet ──
   {

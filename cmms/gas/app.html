@@ -1565,6 +1565,7 @@ function initTv() {
 
 function setMe(user) {
   ME = user || null;
+  PHOTOS = {}; photosState = "";                      // รูปของคนก่อนห้ามค้าง
   try { sessionStorage.setItem("mt_me", JSON.stringify(ME)); } catch (_) {}
   loadSeen();
   /* คนละคน = คนละสิทธิ์/คนละกองเตือน — ล้างของคนก่อนทั้งหมด (สูตรที่คำนวณค้าง แถวที่เลือก หน้าจอ) แล้วถาม server ใหม่ */
@@ -1625,11 +1626,78 @@ function forceRelogin() {
 }
 
 /** ซ่อน/แสดงส่วนที่ต้องใช้สิทธิ์ */
-/* รูปผู้ใช้จากคอลัมน์ "รูป" ในชีต Users — ไม่มีรูปก็ใช้อักษรย่อของชื่อแทน */
-function avatarHtml(u) {
+/* รูปผู้ใช้จากคอลัมน์ "รูป" ในชีต Users — ไม่มีรูปก็ใช้อักษรย่อของชื่อแทน
+   รูปมาจาก apiUserPhotos (ต้องล็อกอิน · ไม่ให้จอ TV) แยกตามชื่อ-นามสกุล · size = "sm" ตัวเล็กสำหรับแถวในตาราง/การ์ด */
+let PHOTOS = {}, photosState = "";            // photosState: "" ยังไม่โหลด · "load" กำลังโหลด · "ok" โหลดแล้ว
+function avatarHtml(u, size) {
   const initial = esc((u.name || "?").trim().charAt(0));
-  const img = u.photo ? `<img src="${esc(u.photo)}" alt="" onerror="this.remove()">` : "";
-  return `<span class="avatar">${initial}${img}</span>`;
+  const src = PHOTOS[(u.name || "").trim()] || "";
+  const img = src ? `<img src="${esc(src)}" alt="" onerror="this.remove()">` : "";
+  return `<span class="avatar${size === "sm" ? " avatar-sm" : ""}">${initial}${img}</span>`;
+}
+
+async function loadPhotos() {
+  if (photosState || !ME || ME.role === "TV" || TV_URL) return;
+  photosState = "load";
+  try {
+    PHOTOS = (await gsAuth("apiUserPhotos")).photos || {};
+    photosState = "ok";
+    paintWho();
+    repaintPhotos();
+  } catch (_) { photosState = "err"; }           // ไม่มีรูปก็ใช้งานได้ปกติ (เช่นบัญชี DCC ดูอย่างเดียวไม่ได้รูป) — ไม่ลองซ้ำจนกว่าจะล็อกอินใหม่
+}
+
+/** วาดซ้ำเฉพาะหน้าที่แสดงรูป (ถ้าเปิดอยู่) หลังรูปมาถึงหรือเปลี่ยน */
+function repaintPhotos() {
+  try {
+    if (currentTab === "workload") showTab("workload");
+    else if (currentTab === "admin" && ADM.users && ADM.sub === "users") paintAdminUsers();
+  } catch (_) {}
+}
+
+/** เลือกไฟล์ → ย่อเป็นสี่เหลี่ยมจัตุรัส 192px (ตัดกลางภาพ) → ส่งขึ้น server · email ว่าง = ของตัวเอง */
+function pickPhoto(email, name) {
+  const inp = document.createElement("input");
+  inp.type = "file"; inp.accept = "image/png,image/jpeg,image/webp";   // ห้ามใช้ image/ ตามด้วยดอกจัน — HtmlService ตีเป็นจุดเริ่มคอมเมนต์ แล้วตัดโค้ดทิ้งทั้งหน้า
+  inp.addEventListener("change", async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    try {
+      toast(tt("กำลังอัปโหลดรูป…", "Uploading photo…"));
+      const uri = await photoSquare(f, 192);
+      const r = await gsAuth("apiSetUserPhoto", email || "", uri);
+      PHOTOS[r.name || name || ME.name] = uri;
+      paintWho();
+      repaintPhotos();
+      toast(tt("เปลี่ยนรูปแล้ว", "Photo updated"));
+    } catch (e) { toast(e.message || String(e), false); }
+  });
+  inp.click();
+}
+
+function photoSquare(file, px) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const s = Math.min(im.naturalWidth, im.naturalHeight), c = document.createElement("canvas");
+      c.width = c.height = px;
+      c.getContext("2d").drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, px, px);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.82));
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error("เปิดไฟล์รูปนี้ไม่ได้ — เลือกรูป JPG หรือ PNG")); };
+    im.src = url;
+  });
+}
+
+function paintWho() {
+  const who = $("#whoami");
+  if (!who) return;
+  if (ME && !who.classList.contains("hidden")) who.innerHTML = avatarHtml(ME) +
+    `<div class="min-w-0 text-left leading-tight">
+       <div class="truncate font-bold text-white text-xs">${esc(ME.name)}</div>
+       <div class="truncate">${esc(ROLE_LABEL[ME.role] || ME.role)}</div>
+     </div>`;
 }
 
 function applyLock() {
@@ -1700,11 +1768,12 @@ function applyLock() {
   const who = $("#whoami");
   who.classList.toggle("hidden", !on);
   who.classList.toggle("flex", on);
-  if (on && ME) who.innerHTML = avatarHtml(ME) +
-    `<div class="min-w-0 text-left leading-tight">
-       <div class="truncate font-bold text-white text-xs">${esc(ME.name)}</div>
-       <div class="truncate">${esc(ROLE_LABEL[ME.role] || ME.role)}</div>
-     </div>`;
+  paintWho();
+  /* รูปโปรไฟล์: ปุ่มเปลี่ยนรูปไม่ขึ้นบนทีวี/บัญชี TV — และไม่โหลดรูปคนมาไว้บนจอทีวีเลย */
+  const canPhoto = !!(on && ME && ME.role !== "TV" && !TV_URL);
+  $("#photoBtn").classList.toggle("hidden", !canPhoto);
+  if (canPhoto) loadPhotos();
+  if (typeof tourSync === "function") tourSync();       // tour.html: ซ่อนปุ่มทัวร์บนทีวี + เสนอทัวร์ครั้งแรกให้คนที่เพิ่งล็อกอิน
 
   // ช่างที่ล็อกอินแล้วแต่ยังไม่มีสิทธิ์ดู Dashboard ต้องรู้ว่าทำไมถึงเข้าไม่ได้
   const note = $("#lockNote");
@@ -5023,6 +5092,7 @@ function panelWorkload(p) {
   $("#wlCards").innerHTML = rows.length ? rows.map((r) => `<div class="wl-card${
       r.open ? "" : " wl-card-idle"}">
     <div class="wl-card-head">
+      ${avatarHtml({ name: r.name }, "sm")}
       <b class="wl-card-name">${esc(r.name)}</b>
       ${stationOf(r.name)
         ? `<span class="wl-chip">${esc(stationOf(r.name))}</span>`
@@ -7285,6 +7355,7 @@ async function loadPmCalendar() {
   try {
     skelRows($("#pmListBody"), 8, 4);
     pmCal = await gsAuth("apiPmCalendar", y, m);
+    pmChk = {};
   } catch (err) {
     $("#pmCal").innerHTML = `<p class="empty" style="grid-column:1/-1">${esc(err.message)}</p>`;
     return;
@@ -7497,6 +7568,7 @@ function openPmItem(id) {
     ${x.reason ? `<br><span class="text-orange-700">${esc(x.status === "ยกเลิก" ? tt("เหตุผลที่ยกเลิก", "Reason for cancelling") : tt("เหตุผลที่เลื่อน", "Reason for rescheduling"))}: ${esc(x.reason)}</span>` : ""}
     ${x.status === PM_PENDING && x.reqDate ? `<br><span style="color:#9a3412">ขอเลื่อนเป็น ${esc(thDay(x.reqDate))} · ขอโดย ${esc(x.reqBy) || "-"}</span>` : ""}
     ${x.approver ? `<br><span class="text-slate-500">${esc(x.rejectReason ? "ตีกลับ" : "อนุมัติ")}โดย ${esc(x.approver)}${x.approvedAt ? " · " + esc(x.approvedAt) : ""}${x.rejectReason ? " — " + esc(x.rejectReason) : ""}</span>` : ""}`;
+  paintPmCheck(x);
   $("#pmItemStatus").value = x.status === "เลื่อน" ? "วางแผนไว้" : x.status;
   $("#pmCancelReason").value = "";
   $("#pmCancelName").value = (typeof ME !== "undefined" && ME && ME.name) || "";
@@ -7519,6 +7591,32 @@ function openPmItem(id) {
   $("#pmMoveReason").value = "";
   paintPmApprove(x);
   $("#pmItemModal").classList.remove("hidden");
+}
+
+/* หัวข้อตรวจของงานนี้ — ดึงตอนเปิดหน้าต่าง (เก็บไว้ต่อเครื่อง+งาน; ล้างทุกครั้งที่โหลดปฏิทินใหม่ จะได้เห็นหัวข้อที่เพิ่งแก้)
+   ผู้ใช้เปิดรายการอื่นระหว่างรอ → ผลที่มาช้าต้องไม่ไปทับ */
+let pmChk = {};
+async function paintPmCheck(x) {
+  const body = $("#pmCheckBody"), n = $("#pmCheckN"), key = x.machine + "|" + x.task;
+  const draw = (r) => {
+    n.textContent = r.items.length ? `(${r.items.length})` : "";
+    body.innerHTML = r.items.length
+      ? `<ol class="list-decimal pl-5 space-y-1">${r.items.map((it) =>
+          `<li>${esc(it.text)}${it.spec ? ` <span class="text-slate-500">— ${esc(it.spec)}</span>` : ""}</li>`).join("")}</ol>
+         ${r.cycle ? `<p class="mt-2 text-xs text-slate-500">${tt("รอบการทำ", "Cycle")} ${nf(r.cycle)} ${tt("วัน", "days")}</p>` : ""}`
+      : `<p class="text-slate-500">${tt("แผนนี้ยังไม่มีหัวข้อตรวจ — เพิ่มได้ที่ปุ่ม แก้แผน (ใบงานที่พิมพ์จะเว้นช่องให้ช่างเขียนเอง)",
+                                       "No checklist for this plan yet — add one under Edit plan (the printed work order leaves blank lines)")}</p>`;
+  };
+  n.textContent = "";
+  if (pmChk[key]) return draw(pmChk[key]);
+  body.textContent = tt("กำลังโหลด...", "Loading...");
+  try {
+    const r = await gsAuth("apiPmChecklist", x.id);
+    pmChk[key] = r;
+    if (pmOpenId === x.id) draw(r);
+  } catch (err) {
+    if (pmOpenId === x.id) body.textContent = err.message;
+  }
 }
 
 /* สลับกล่อง "เลื่อนแผน" กับกล่อง "อนุมัติ" ตามสถานะของรายการและสิทธิ์ของคนเปิด
@@ -9561,7 +9659,7 @@ const DICT_EN = {
   "ระบบแจ้งซ่อมบำรุง": "Maintenance System",
   "งานประจำวัน": "Daily Work", "รายงาน": "Reports", "ระบบอื่น": "Other Systems",
   "เครื่องจักรและความรู้": "Machines & Knowledge", "ภาพรวมและรายงาน": "Overview & Reports", "วิศวกรและคุณภาพ": "Engineering & Quality",
-  "ติดตามสถานะ": "Status", "แจ้งซ่อม": "Request", "เมนู": "Menu", "เมนูลัด": "Quick menu", "การทำงาน": "Actions",
+  "หัวข้อตรวจ": "Checklist","📷 เปลี่ยนรูปโปรไฟล์": "📷 Change my photo","ติดตามสถานะ": "Status","แจ้งซ่อม": "Request", "เมนู": "Menu", "เมนูลัด": "Quick menu", "การทำงาน": "Actions",
   "ค้นหาเมนู…": "Search menu…", "ค้นหาเมนู": "Search menu", "ใช้บ่อย": "Frequent", "ไม่พบเมนูที่ตรงกัน": "No matching menu",
   "ติดตามสถานะงาน": "Work Status", "แจ้งซ่อมใหม่": "New Request",
   "เช็คชีตประจำวัน": "Daily Checksheet", "แผน PM": "PM Plan", "งานของฉัน": "My Work",
@@ -10243,6 +10341,7 @@ const DICT_EN = {
   "เมนูทีวี": "TV menu",
   "คู่มือการใช้งานของหน้านี้": "User guide for this page",
   "คู่มือของหน้านี้": "Guide for this page",
+  "ทัวร์แนะนำการใช้งาน": "Guided tour",
   "ปิดแถบอวยพร": "Close the greeting bar",
   "บันทึกใบที่เลือกเป็นรูป JPG ขนาดสไลด์ 16:9 (ไม่มีค่าใช้จ่าย/ชื่อผู้แจ้ง)": "Save the selected tickets as a 16:9 slide-size JPG (no cost or reporter name)",
   "กรองตามประเภทงาน": "Filter by job type",
@@ -11713,6 +11812,9 @@ function admUserForm() {
   const pm = u ? admPermOf(u) : "";
   return `<div class="panel p-6 space-y-4" id="admUForm">
     <h2 class="text-lg font-bold">${u ? "แก้ผู้ใช้" : "เพิ่มผู้ใช้"}</h2>
+    ${u ? `<div class="flex items-center gap-3">${avatarHtml(u)}
+      <button type="button" class="adm-mini" data-uphoto="${esc(u.email)}" data-uname="${esc(u.name)}">📷 ${PHOTOS[u.name] ? "เปลี่ยนรูป" : "อัปโหลดรูป"}</button>
+      <span class="text-xs text-slate-500">รูปไม่ขึ้นบนจอทีวี · เห็นเฉพาะคนที่ล็อกอิน</span></div>` : ""}
     <div class="grid sm:grid-cols-2 gap-4">
       <div><label class="lbl" for="admUName">ชื่อ-นามสกุล <b class="req">*</b></label>
         <input id="admUName" class="inp" maxlength="80" value="${esc(u ? u.name : "")}"></div>
@@ -11740,7 +11842,7 @@ function paintAdminUsers() {
   const U = ADM.users, act = U.users.filter((u) => u.active).length;
   const rows = U.users.map((u, i) => `
     <tr class="adm-urow${u.active ? "" : " adm-off"}" data-i="${i}" data-q="${esc((u.name + " " + u.email + " " + (ROLE_LABEL[u.role] || u.role)).toLowerCase())}">
-      <td><b>${esc(u.name || "—")}</b>${u.email === U.me ? ` <span class="adm-tag adm-tag-lock">คุณ</span>` : ""}${u.dup ? ` <span class="adm-tag adm-tag-miss">อีเมลซ้ำในชีต</span>` : ""}</td>
+      <td><span class="inline-flex items-center gap-2">${avatarHtml(u, "sm")}<b>${esc(u.name || "—")}</b></span>${u.email === U.me ? ` <span class="adm-tag adm-tag-lock">คุณ</span>` : ""}${u.dup ? ` <span class="adm-tag adm-tag-miss">อีเมลซ้ำในชีต</span>` : ""}</td>
       <td>${esc(u.email)}</td>
       <td>${esc(ROLE_LABEL[u.role] || u.role)}</td>
       <td>${esc(u.station || "—")}</td>
@@ -12398,6 +12500,7 @@ function initAdmin() {
   });
   body.addEventListener("click", async (e) => {
     const btn = e.target.closest("button"), id = btn?.id;
+    if (btn && btn.dataset.uphoto !== undefined) { pickPhoto(btn.dataset.uphoto, btn.dataset.uname); return; }
     if (btn && btn.dataset.uedit !== undefined) { ADM.edit = { mode: "edit", i: +btn.dataset.uedit }; paintAdminUsers(); return; }
     if (btn && btn.dataset.respx !== undefined) { ADM.resp.splice(+btn.dataset.respx, 1); admRespPaint(); return; }
     if (id === "admMRespAdd") { admRespAdd($("#admMRespIn").value); $("#admMRespIn").focus(); return; }
@@ -14993,6 +15096,7 @@ async function init() {
   $("#loginClose").addEventListener("click", closeLogin);
   $("#loginModal").addEventListener("click", (e) => { if (e.target.id === "loginModal") closeLogin(); });
   $("#logoutBtn").addEventListener("click", logout);
+  $("#photoBtn").addEventListener("click", () => pickPhoto("", ME && ME.name));
 
   $$("#ticketBody, #mineBody").forEach((tb) => tb.addEventListener("click", (e) => {
     if (e.target.closest(".bulk-col")) return;    // กดช่องติ๊ก ไม่ใช่กดเปิดใบ

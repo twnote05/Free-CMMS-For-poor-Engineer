@@ -3551,14 +3551,76 @@ function randomHex_(bytes) {
 
 function hashPin_(pin, salt) { return sha256_(salt + ':' + String(pin)); }
 
-/** คอลัมน์ "รูป" ในชีต Users
- *  ลิงก์แชร์ของ Drive (.../file/d/<id>/view) เอามาใส่ <img> ตรง ๆ ไม่ขึ้น
- *  ต้องแปลงเป็นลิงก์ thumbnail ก่อน — ลิงก์รูปปกติหรือ data: ปล่อยผ่านไปเลย */
-function photoUrl_(v) {
-  var raw = String(v || '').trim();
-  if (!raw) return '';
-  var m = /\/d\/([A-Za-z0-9_-]{20,})/.exec(raw) || /[?&]id=([A-Za-z0-9_-]{20,})/.exec(raw);
-  return m ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w200' : raw;
+/* ═══ รูปโปรไฟล์พนักงาน (คอลัมน์ "รูป" ในชีต Users) ═══
+   ไฟล์เก็บใน Drive ของเจ้าของระบบแบบไม่แชร์ใคร (ไม่เปิดลิงก์สาธารณะ) · ช่อง "รูป" เก็บลิงก์ไฟล์
+   หน้าเว็บอ่านผ่าน apiUserPhotos เป็น data URI — ต้องล็อกอิน และ "ไม่เปิดให้จอ TV" (รูปคนไม่ขึ้นทีวีในโรงงาน)
+   อัปโหลดได้เฉพาะรูปตัวเอง · ADMIN อัปโหลดแทนคนอื่นได้ · หน้าเว็บย่อรูปเหลือราว 192px ก่อนส่ง (ราว 10-25KB) */
+var USER_PHOTO_MAX = 307200;
+var USER_PHOTO_DIR = 'EngineerHub - รูปพนักงาน';
+
+function userPhotoFolder_() {
+  var it = DriveApp.getFoldersByName(USER_PHOTO_DIR);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(USER_PHOTO_DIR);
+}
+
+/** email ว่าง = ของตัวเอง */
+function apiSetUserPhoto(token, email, dataUri) {
+  var u = requireAuth_(token);                       // TV / DCC (ดูอย่างเดียว) ถูกปฏิเสธโดยค่าเริ่มต้น
+  var mine = String(u.email || '').trim().toLowerCase();
+  var mail = String(email == null ? '' : email).trim().toLowerCase() || mine;
+  if (mail !== mine && (RANK[u.role] || 0) < RANK.ADMIN) {
+    throw new Error('เปลี่ยนได้เฉพาะรูปของตัวเอง — ผู้ดูแลระบบ (ADMIN) เปลี่ยนให้คนอื่นได้');
+  }
+  var m = /^data:(image\/(?:png|jpe?g|webp));base64,([A-Za-z0-9+\/=]+)$/.exec(String(dataUri || ''));
+  if (!m) throw new Error('ไฟล์ต้องเป็นรูป PNG / JPG / WEBP');
+  if (m[2].length * 0.75 > USER_PHOTO_MAX) throw new Error('รูปใหญ่เกิน ' + Math.round(USER_PHOTO_MAX / 1024) + 'KB — เลือกรูปใหม่');
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var T = tableOf_(SHEET_USERS, ['อีเมล', 'ชื่อ-นามสกุล', 'รูป']);
+    var r = -1;
+    for (var i = 1; i < T.vals.length; i++) {
+      if (String(T.vals[i][T.h['อีเมล']] || '').trim().toLowerCase() === mail) { r = i; break; }
+    }
+    if (r < 0) throw new Error('ไม่พบผู้ใช้นี้');
+    var old = String(T.vals[r][T.h['รูป']] || '');
+    var ext = m[1].indexOf('png') > -1 ? 'png' : m[1].indexOf('webp') > -1 ? 'webp' : 'jpg';
+    var file = userPhotoFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1],
+      'user-' + mail.replace(/[^\w.@-]/g, '_') + '-' + Date.now() + '.' + ext));
+    T.sh.getRange(r + 1, T.h['รูป'] + 1).setValue(file.getUrl());
+    var oldId = driveId_(old);                        // รูปเก่าที่ระบบสร้างเอง ย้ายลงถังขยะ (กู้คืนได้ 30 วัน) — ลิงก์ที่คนอื่นวางไว้ไม่แตะ
+    if (oldId) { try { var of = DriveApp.getFileById(oldId); if (of.getName().indexOf('user-') === 0) of.setTrashed(true); } catch (e) { /* ลบไม่ได้ก็ปล่อย */ } }
+    SpreadsheetApp.flush();
+    writeAudit_('เปลี่ยนรูปโปรไฟล์', '', [{ field: mail + ' · รูป', oldValue: old, newValue: file.getUrl() }], u.name || mine);
+    return { ok: true, name: String(T.vals[r][T.h['ชื่อ-นามสกุล']] || '').trim() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** { photos: { "ชื่อ-นามสกุล": "data:image/..." } } — เฉพาะบัญชีที่ใช้งานอยู่
+    ตั้งใจไม่ประกาศ "อ่านอย่างเดียว" (ไม่ใส่ true) → บัญชี TV ถูกปฏิเสธเป็นค่าเริ่มต้น รูปคนไม่ขึ้นทีวี (บัญชี DCC ดูอย่างเดียวจึงไม่เห็นรูปด้วย) */
+function apiUserPhotos(token) {
+  requireAuth_(token);
+  var cache = null;
+  try { cache = CacheService.getScriptCache(); } catch (e) {}
+  var out = {};
+  readSheet_(SHEET_USERS).forEach(function (r) {
+    var name = String(r['ชื่อ-นามสกุล'] || '').trim(), fid = driveId_(r['รูป']);
+    if (!name || !fid || !isActive_(r['ใช้งาน'])) return;
+    var key = 'uph_' + fid, uri = cache ? cache.get(key) : null;   // รหัสไฟล์เปลี่ยนทุกครั้งที่เปลี่ยนรูป จึงไม่ต้องมีวันหมดอายุสั้น
+    if (!uri) {
+      try {
+        var blob = DriveApp.getFileById(fid).getBlob(), type = blob.getContentType(), bytes = blob.getBytes();
+        if (!/^image\/(png|jpe?g|webp)$/.test(type) || bytes.length > USER_PHOTO_MAX) return;
+        uri = 'data:' + type + ';base64,' + Utilities.base64Encode(bytes);
+        if (cache && uri.length < 90000) { try { cache.put(key, uri, 21600); } catch (e) {} }
+      } catch (e) { return; }                         // ไฟล์หาย/เปิดไม่ได้ = ข้าม ใช้อักษรย่อแทน
+    }
+    out[name] = uri;
+  });
+  return { photos: out };
 }
 
 /** token พกตัวตนไปด้วย เพื่อให้ Audit รู้ว่าใครเป็นคนแก้ */
@@ -3642,8 +3704,7 @@ function apiLogin(email, pin, keep) {
       email: email,
       name: String(rows[i][US.NAME] || email),
       role: roleOf_(rows[i][US.ROLE]),
-      station: String(rows[i][US.STATION] || '').trim(),
-      photo: photoUrl_(rows[i][US.PHOTO])
+      station: String(rows[i][US.STATION] || '').trim()
     };
 
     // ยังไม่เคยตั้ง PIN → ครั้งนี้คือการตั้ง
@@ -10714,7 +10775,17 @@ function pmChecklistOf_(machine, task) {
   };
 }
 
-var PM_BLANK_LINES = 8;        // ไม่มีหัวข้อในแผน ก็ยังต้องมีที่ให้ช่างเขียนเอง
+/** หัวข้อตรวจของรายการ PM หนึ่งรายการ — ให้หน้าปฏิทินกดดูได้เลย ไม่ต้องพิมพ์ใบงานก่อน
+    (อ่านอย่างเดียว แต่ไม่เปิดให้บัญชี TV — จอทีวีไม่มีหน้าต่างรายการ) */
+function apiPmChecklist(token, id) {
+  requireAuth_(token);
+  var pack = pmRows_(), i = pmIdx_(pack.head);
+  var o = pmObj_(pack.rows[pmFindRow_(pack, i, id) - 2], i);
+  var cl = pmChecklistOf_(o.machine, o.task);
+  return { id: o.id, machine: o.machine, task: o.task, cycle: cl.cycle, items: cl.items };
+}
+
+var PM_BLANK_LINES = 8;       // ไม่มีหัวข้อในแผน ก็ยังต้องมีที่ให้ช่างเขียนเอง
 
 /**
  * ออกใบงาน PM เป็น PDF — ส่ง id เดียวหรือหลาย id (รวมเป็นไฟล์เดียว ขึ้นหน้าใหม่ทุกใบ)
