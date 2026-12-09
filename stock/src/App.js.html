@@ -27,7 +27,7 @@ const S = {
   flash: null, filter: '', cat: 'ทั้งหมด',
   count: [], scrapList: [], recv: [], pos: [],
   report: null, issues: [], issue: null, users: [],
-  assetTab: 'blades', blades: [], bladeCounts: {}, bladeFilter: 'ทั้งหมด', tools: [], toolQ: '',
+  assetTab: 'blades', blades: [], bladeCounts: {}, bladeFilter: 'ทั้งหมด', bladeQ: '', lamps: [], lampCounts: {}, lampQ: '', lampFilter: 'ทั้งหมด', tools: [], toolQ: '', toolFilter: 'all',
   busy: false
 };
 
@@ -45,7 +45,30 @@ const TABS = [
 /** สามแท็บแรกคือหน้างานของช่าง ที่เหลือรวมอยู่ใต้ปุ่ม "หลังบ้าน" */
 const FLOOR = ['issue', 'inv', 'assets'];
 const BACK_OFFICE = TABS.filter(x => FLOOR.indexOf(x[0]) < 0);
-const RANK = { TECH: 1, LEAD: 2, ENG: 3 };
+/**
+ * ลิงก์ลัดจาก QR: ?p=<key> แล้ว login → เปิดหน้านั้นเลย
+ * [key, ชื่อหน้า, คำบอกใต้ QR, แท็บหลัก, แท็บย่อยของหน้าเครื่องมือ&ใบมีด หรือ null, สิทธิ์ขั้นต่ำ]
+ * สิทธิ์ยังเช็กที่เซิร์ฟเวอร์เหมือนเดิม — QR แค่พาไปหน้า ไม่ได้เปิดสิทธิ์เพิ่ม
+ */
+const MENU_LINKS = [
+  ['lamps',   'หลอด UV',          'สแกนเพื่อติดตั้ง / ถอด / เปลี่ยนหลอด UV', 'assets', 'lamps',   'TECH'],
+  ['blades',  'ใบมีด',            'สแกนเพื่ออัปเดตสถานะใบมีด',               'assets', 'blades',  'TECH'],
+  ['monitor', 'มอนิเตอร์ใบมีด/หลอด', 'สแกนเพื่อดูอายุใช้งานที่เหลือ',          'assets', 'monitor', 'TECH'],
+  ['tools',   'เครื่องมือช่าง',    'สแกนเพื่อยืม / คืนเครื่องมือ',            'assets', 'tools',   'TECH'],
+  ['issue',   'เบิกอะไหล่',        'สแกนเพื่อเบิกอะไหล่',                      'issue',  null,      'TECH'],
+  ['inv',     'คลังอะไหล่',        'สแกนเพื่อดูสต๊อกอะไหล่',                   'inv',    null,      'TECH']
+];
+
+/** key จาก ?p= → { tab, assetTab } ถ้าเปิดได้ · 'DENIED' ถ้าสิทธิ์ไม่พอ · null ถ้าไม่รู้จัก */
+function resolveStart(p) {
+  const m = MENU_LINKS.find(x => x[0] === p);
+  const t = m ? null : TABS.find(x => x[0] === p);
+  if (!m && !t) return null;
+  if (!can(m ? m[5] : t[2])) return 'DENIED';
+  return { tab: m ? m[3] : t[0], assetTab: m ? m[4] : null };
+}
+
+const RANK = { TECH: 1, MT: 1, LEAD: 2, ENG: 3, ADMIN: 3, GM: 3, DGM: 3, DM: 3 };
 const can = min => (RANK[ROLE] || 0) >= RANK[min];
 
 const $ = id => document.getElementById(id);
@@ -136,15 +159,97 @@ function toast(msg, ok) {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 5000);
 }
 
+/* ---- ลูกเล่นการเคลื่อนไหว (GSAP) ------------------------------------------ *
+ *  โหลดจาก cdnjs หลังหน้าแรกขึ้นแล้ว · โหลดไม่ได้ หรือผู้ใช้เปิด reduce-motion = ไม่มีอะไรเกิดขึ้น แอปใช้ได้ปกติ
+ *  เล่นเฉพาะตอน "เปลี่ยนหน้า" ไม่เล่นทุกครั้งที่วาดใหม่ (พิมพ์ค้นหา/สแกนแล้วจอไม่กะพริบ)
+ *  ทุก tween สั้น (≤ 0.4 วิ) และมี clearProps · #view จางอย่างเดียว ไม่ใช้ transform (กัน fixed ข้างในเพี้ยน)
+ * ------------------------------------------------------------------------ */
+const GSAP_URL = 'https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js';
+const FX = { tab: '', asked: false, nums: {} };
+const FX_CARDS = 24;
+const fxOn = () => !!(window.gsap && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches));
+
+function fxLoad() {
+  if (FX.asked || window.gsap) return;
+  FX.asked = true;
+  setTimeout(() => {
+    const s = document.createElement('script');
+    s.src = GSAP_URL; s.async = true;
+    s.onerror = () => { FX.asked = true; };
+    document.head.appendChild(s);
+  }, 800);
+}
+
+/** เปลี่ยนหน้า: จางเนื้อหาเข้า + การ์ดอะไหล่ไล่เข้าทีละใบ (24 ใบแรกพอ) */
+function fxEnter(entering) {
+  if (!entering || !fxOn()) return;
+  const v = $('view');
+  if (v) gsap.fromTo(v, { opacity: 0 }, { opacity: 1, duration: 0.2, ease: 'power1.out', clearProps: 'opacity', overwrite: true });
+  const cards = [].slice.call(document.querySelectorAll('#part-grid button'), 0, FX_CARDS);
+  if (cards.length) gsap.from(cards, { opacity: 0, y: 10, duration: 0.2, stagger: 0.015, ease: 'power1.out', clearProps: 'opacity,transform', overwrite: true });
+}
+
+/** บรรทัดที่เพิ่งเข้าตะกร้าเด้งเบา ๆ (ช่วยจากสีกะพริบเดิม) */
+function fxPop(sel) {
+  if (!fxOn()) return;
+  const el = document.querySelectorAll(sel);
+  if (el.length) gsap.fromTo(el, { scale: 0.97 }, { scale: 1, duration: 0.3, ease: 'back.out(2.5)', clearProps: 'transform', overwrite: true });
+}
+
+/** ตัวเลขรายงานนับขึ้น: อ่านค่าจริงจาก data-count (ข้อความที่วาดไว้มีสกุลเงิน/ทศนิยม ไม่เอามา parse)
+ *  เล่นเมื่อค่าเปลี่ยนจากครั้งก่อน (ครั้งแรกนับจาก 0) · จบแล้วคืนข้อความที่ระบบวาดไว้เป๊ะ */
+function fxCount(sel) {
+  document.querySelectorAll(sel).forEach(el => {
+    const to = Number(el.getAttribute('data-count')), key = el.getAttribute('data-key') || '';
+    if (!isFinite(to)) return;
+    const from = FX.nums[key] === undefined ? 0 : FX.nums[key];
+    FX.nums[key] = to;
+    if (!fxOn() || from === to) return;
+    const txt = el.textContent, o = { v: from };
+    gsap.to(o, { v: to, duration: 0.4, ease: 'power1.out',
+      onUpdate: () => { el.textContent = money(o.v); },
+      onComplete: () => { el.textContent = txt; } });
+  });
+}
+
+/** เบิกสำเร็จ: เส้นติ๊กถูกวาดทีละเส้น (pathLength=1 จึงมีเส้นเต็มอยู่แล้ว ไม่มี gsap ก็เห็นติ๊กครบ) */
+function fxTick() {
+  const p = document.querySelector('#modal-card .tick');
+  if (p && fxOn()) gsap.fromTo(p, { strokeDashoffset: 1 }, { strokeDashoffset: 0, duration: 0.4, ease: 'power2.out', clearProps: 'strokeDashoffset', overwrite: true });
+}
+
+function fxModal() {
+  const c = $('modal-card');
+  if (c && fxOn()) gsap.fromTo(c, { opacity: 0, y: 14, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.2, ease: 'power2.out', clearProps: 'opacity,transform', overwrite: true });
+}
+
 function openModal(bodyHtml, footHtml) {
   $('modal-body').innerHTML = bodyHtml;
   $('modal-foot').innerHTML = footHtml ||
     '<button onclick="closeModal()" class="btn btn-ink ml-auto px-5">ปิด</button>';
   $('modal').classList.replace('hidden', 'flex');
+  fxModal();
 }
 function closeModal() {
   $('modal').classList.replace('flex', 'hidden');
+  if (CAM_ASK) { const r = CAM_ASK; CAM_ASK = null; r(null); }     /* ปิดหน้าต่างเฉย ๆ = ยกเลิก ไม่ค้าง */
   if (S.tab === 'issue' && $('scan')) $('scan').focus();
+}
+
+/* สองตัวนี้คือหน้าตาของทุกฟอร์มในโมดัล — ก่อนหน้านี้เขียนมือซ้ำกัน ระยะห่างกับสีจึงเพี้ยนทีลช่อง */
+
+/** label + input หนึ่งช่อง — attrs ใส่ class เองได้ ถ้าไม่ใส่จะได้ class="field" */
+function field(id, label, value, attrs) {
+  attrs = attrs || '';
+  const cls = attrs.indexOf('class=') < 0 ? ' class="field"' : '';
+  return `<label class="block text-xs text-slate-500 mt-2">${label}</label>
+     <input id="${id}" value="${esc(value == null ? '' : value)}"${cls} ${attrs}>`;
+}
+
+/** ท้ายโมดัล: ยกเลิก + ปุ่มยืนยัน */
+function saveFoot(onclick, label, cls) {
+  return `<button onclick="closeModal()" class="btn btn-soft">ยกเลิก</button>
+     <button onclick="${onclick}" class="btn ${cls || 'btn-ink'} ml-auto px-5">${label || 'บันทึก'}</button>`;
 }
 
 /** ครอบทุกการเขียน: ทำทีละอย่าง, error โผล่ให้เห็น, ปุ่มถูกล็อกระหว่างทำ */
@@ -167,7 +272,9 @@ async function run(btn, fn) {
 
 let ME = { email: '', name: '', photo: '', role: '' };
 
-const ROLE_TH = { TECH: 'ช่าง', LEAD: 'หัวหน้าช่าง', ENG: 'วิศวกรปฏิบัติการ' };
+const ROLE_TH = { TECH: 'ช่าง', MT: 'ช่างซ่อมบำรุง', LEAD: 'หัวหน้าช่าง', ENG: 'วิศวกรปฏิบัติการ', ADMIN: 'ผู้ดูแลระบบ',
+                  GM: 'ผู้จัดการโรงงาน', DGM: 'รองผู้จัดการโรงงาน', DM: 'ผู้จัดการแผนก' };
+const PIN_ATTRS = 'type="password" inputmode="numeric" maxlength="8" class="field text-center tracking-[0.3em]"';
 
 /** มีรูปก็ใช้รูป ไม่มีก็ตัวอักษรแรกบนวงกลมสี */
 function avatarHtml(person, size) {
@@ -200,12 +307,8 @@ function viewProfile() {
      </div>
      <hr class="my-4">
      <h3 class="font-semibold text-sm">เปลี่ยน PIN ของฉัน</h3>
-     <label class="block text-xs text-slate-500 mt-2">PIN เดิม</label>
-     <input id="pp-old" type="password" inputmode="numeric" maxlength="8"
-            class="field text-center tracking-[0.3em]">
-     <label class="block text-xs text-slate-500 mt-2">PIN ใหม่</label>
-     <input id="pp-new" type="password" inputmode="numeric" maxlength="8"
-            class="field text-center tracking-[0.3em]">
+     ${field('pp-old', 'PIN เดิม', '', PIN_ATTRS)}
+     ${field('pp-new', 'PIN ใหม่', '', PIN_ATTRS)}
      <button onclick="doChangePin(this)" class="btn btn-soft w-full mt-3">บันทึก PIN ใหม่</button>`,
     `<button onclick="doLogout()" class="btn btn-danger">ออกจากระบบ</button>
      <button onclick="closeModal()" class="btn btn-ink ml-auto px-5">ปิด</button>`);
@@ -228,7 +331,7 @@ function viewLogin(message) {
   $('subnav').innerHTML = '';
   $('subnav').className = 'hidden';
   $('whoami').innerHTML = '';
-  $('alert-badge').classList.add('hidden');
+  $('alert-badge').classList.add('hidden'); if ($('tourBtn')) $('tourBtn').classList.add('hidden');
   $('view').innerHTML = `
     <div class="h-full grid place-items-center p-4 overflow-y-auto">
       <div class="card p-6 w-full max-w-sm">
@@ -315,11 +418,26 @@ async function boot() {
     renderWhoami();
     if (!can('TECH')) throw new Error('ไม่มีสิทธิ์เข้าใช้');
     render();
+    openStartPage();
+    tourSync();
   } catch (e) {
     if (/SESSION_EXPIRED/.test(e.message)) return;          // หน้าล็อกขึ้นไปแล้ว
     $('view').innerHTML = '<div class="p-6 text-red-600">' + esc(e.message) +
       '<div class="text-slate-500 text-sm mt-2">ถ้าเป็นการรันครั้งแรก เปิด Apps Script แล้วรัน <code>setup()</code> จากนั้นโหลดหน้าใหม่</div></div>';
   }
+}
+
+/** เปิดหน้าตามลิงก์ QR (?p=…) ครั้งเดียวหลังเข้าระบบ — ใช้แล้วทิ้ง ไม่งั้นรีเฟรชข้อมูลแล้วเด้งกลับหน้าเดิมทุกครั้ง */
+let startUsed = false;
+function openStartPage() {
+  const p = typeof START_PAGE === 'string' ? START_PAGE : '';
+  if (startUsed || !p) return;
+  startUsed = true;
+  const r = resolveStart(p);
+  if (r === 'DENIED') return toast('บัญชีนี้ไม่มีสิทธิ์เปิดหน้านี้');
+  if (!r) return toast('ไม่รู้จักหน้า “' + p + '” — เปิดหน้าแรกให้แทน');
+  if (r.assetTab) S.assetTab = r.assetTab;
+  go(r.tab);
 }
 
 function takeCatalog(cat) {
@@ -356,6 +474,10 @@ function go(tab) {
 }
 
 function render() {
+  if (S.tab !== 'issue') camStop();                 /* ออกจากหน้าเบิก = ปิดกล้อง */
+  const entering = S.tab !== FX.tab;
+  FX.tab = S.tab;
+  fxLoad();
   const admin = BACK_OFFICE.filter(x => can(x[2]));
   const inBack = BACK_OFFICE.some(x => x[0] === S.tab);
 
@@ -385,6 +507,7 @@ function render() {
   const views = { issue: viewIssue, inv: viewInventory, assets: viewAssets, recv: viewReceive,
                   count: viewCount, reports: viewReports, labels: viewLabels, settings: viewSettings };
   (views[S.tab] || viewIssue)();
+  fxEnter(entering);
 }
 
 /* =========================================================================
@@ -396,6 +519,255 @@ function render() {
 
 const cartLines = () => Object.keys(S.cart).map(k => S.cart[k]);
 const cartQty = () => cartLines().reduce((s, l) => s + l.qty, 0);
+
+/* ---- กล้องถ่ายรูปผู้เบิก ------------------------------------------------- *
+ *  เปิดเฉพาะหน้าเบิกเมื่อ ISSUE_PHOTO = 1 · กดเบิกแล้วถ่ายเอง 1 รูป → ย่อ 800px + ประทับชื่อ/เวลา → บีบเป็น JPEG ที่เครื่อง (~50 KB)
+ *  → uploadIssuePhoto (ผูกด้วย ref ของตะกร้า) → issue() · กล้องใช้ไม่ได้: ช่างเบิกไม่ได้ · หัวหน้าข้ามได้พร้อมเหตุผล
+ *  ออกจากหน้าเบิกแล้วปิดกล้องทันที (ไฟกล้องไม่ติดค้าง · ไม่กินแรมของทีวี)
+ * ------------------------------------------------------------------------ */
+const CAM = { stream: null, err: '', hat: -1, off: 0, face: null, timer: 0, busy: false, det: null, detK: null, noDet: false };
+const CAM_MAX = 800, CAM_Q = 0.65, CAM_URL_MAX = 360000;     /* base64 360K ≈ 270 KB < เพดาน 400 KB ของเซิร์ฟเวอร์ */
+let CAM_ASK = null;
+const camOn = () => CFG.ISSUE_PHOTO === '1';
+const hatOn = () => CFG.CAM_HAT === '1';
+
+/** ขนาดหลังย่อ — ด้านยาวไม่เกิน max และไม่ขยายของเล็ก */
+function camFit(w, h, max) {
+  const k = Math.min(1, max / Math.max(w, h));
+  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
+}
+
+/* ---- หมวกตลกในกล้อง (CAM_HAT = 1) ---------------------------------------- *
+ *  สุ่ม 1 แบบตอนเปิดกล้อง · ติดไปในรูปหลักฐานด้วย · วาดด้วยโค้ด ไม่มีไฟล์รูป
+ *  กติกากันบังหน้า: ฐานหมวกอยู่เหนือขอบบนของกรอบหน้าเสมอ · หน้าชิดขอบบนจนไม่มีที่ = ไม่วาด
+ *  ตรวจหน้า: FaceDetector ของเบราว์เซอร์ (Chrome แอนดรอยด์) · ไม่มี/พัง = หมวกเล็กกลางขอบบน (ไม่เกิน 22% ของความสูง)
+ * ------------------------------------------------------------------------ */
+const HATS = ['hard', 'chef', 'wizard', 'crown', 'party'];
+
+/** ตำแหน่งหมวกในพิกัดรูป W×H → {cx, base, w, h} หรือ null (base = ขอบล่างของหมวก) */
+function hatPlace(face, W, H) {
+  if (face && face.width > 0 && face.height > 0 && isFinite(face.x) && isFinite(face.y)) {
+    if (face.y < H * 0.08) return null;
+    let w = face.width * 1.2, h = w * 0.95;
+    if (h > face.y) { w = w * face.y / h; h = face.y; }
+    return { cx: face.x + face.width / 2, base: face.y, w: w, h: h };
+  }
+  const w = Math.min(W * 0.22, H * 0.2 / 0.95), h = w * 0.95;
+  return { cx: W / 2, base: h + H * 0.015, w: w, h: h };
+}
+
+/** พิกัดวิดีโอ → พิกัดกล่อง preview (object-fit: cover + ภาพกลับซ้ายขวา) */
+function hatView(p, vw, vh, cw, ch) {
+  const s = Math.max(cw / vw, ch / vh);
+  return { cx: (cw + vw * s) / 2 - p.cx * s, base: (ch - vh * s) / 2 + p.base * s, w: p.w * s };
+}
+
+function hatDraw(g, kind, cx, base, w) {
+  const poly = pts => { g.beginPath(); pts.forEach((q, i) => i ? g.lineTo(cx + q[0] * w, base - q[1] * w) : g.moveTo(cx + q[0] * w, base - q[1] * w)); g.closePath(); g.fill(); g.stroke(); };
+  const dot = (x, y, r, col) => { g.fillStyle = col; g.beginPath(); g.arc(cx + x * w, base - y * w, r * w, 0, 2 * Math.PI); g.fill(); };
+  g.save(); g.lineWidth = Math.max(1, w * 0.02); g.strokeStyle = 'rgba(15,23,42,.55)';
+  if (kind === 0) {
+    g.fillStyle = '#facc15'; g.beginPath(); g.arc(cx, base, w * 0.42, Math.PI, 2 * Math.PI); g.fill(); g.stroke();
+    g.fillStyle = '#eab308'; g.fillRect(cx - w * 0.5, base - w * 0.07, w, w * 0.07); g.fillRect(cx - w * 0.05, base - w * 0.42, w * 0.1, w * 0.35);
+  } else if (kind === 1) {
+    g.fillStyle = '#f8fafc'; g.fillRect(cx - w * 0.32, base - w * 0.28, w * 0.64, w * 0.28);
+    dot(-0.2, 0.4, 0.2, '#f8fafc'); dot(0.2, 0.4, 0.2, '#f8fafc'); dot(0, 0.55, 0.24, '#f8fafc');
+  } else if (kind === 2) {
+    g.fillStyle = '#6d28d9'; poly([[-0.4, 0], [0, 0.95], [0.4, 0]]);
+    g.fillStyle = '#4c1d95'; g.fillRect(cx - w * 0.5, base - w * 0.06, w, w * 0.06); dot(0, 0.4, 0.05, '#fde047');
+  } else if (kind === 3) {
+    g.fillStyle = '#fbbf24'; poly([[-0.4, 0], [-0.4, 0.45], [-0.2, 0.28], [0, 0.5], [0.2, 0.28], [0.4, 0.45], [0.4, 0]]);
+    dot(0, 0.12, 0.05, '#dc2626'); dot(-0.2, 0.12, 0.04, '#2563eb'); dot(0.2, 0.12, 0.04, '#16a34a');
+  } else {
+    g.fillStyle = '#ec4899'; poly([[-0.28, 0], [0, 0.9], [0.28, 0]]);
+    g.fillStyle = '#fde047'; g.fillRect(cx - w * 0.22, base - w * 0.12, w * 0.44, w * 0.05); dot(0, 0.9, 0.07, '#fde047');
+  }
+  g.restore();
+}
+
+/** วาดหมวกทับ canvas ซ้อนบนวิดีโอใน preview */
+function camHatPaint(v) {
+  const cv = $('cam-hat');
+  if (!cv || !cv.getContext) return;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, cv.width, cv.height);
+  if (CAM.hat < 0 || !camReady(v)) return;
+  const p = hatPlace(CAM.face, v.videoWidth, v.videoHeight);
+  if (!p) return;
+  const m = hatView(p, v.videoWidth, v.videoHeight, cv.width, cv.height);
+  hatDraw(g, CAM.hat, m.cx, m.base, m.w);
+}
+
+/** ทุก ~0.4 วินาที: ตรวจหน้า (ถ้าเบราว์เซอร์มี) แล้ววาดหมวกใน preview · พัง = ใช้หมวกกลางขอบบน ไม่กระทบการถ่าย */
+async function camTick() {
+  const v = $('cam-video') || $('ct-video');
+  if (CAM.busy || !camReady(v)) return;
+  CAM.busy = true;
+  try {
+    if (CAM.hat >= 0 && !CAM.noDet && typeof FaceDetector === 'function') {
+      if (CAM.detK !== FaceDetector) { CAM.det = new FaceDetector({ fastMode: true, maxDetectedFaces: 1 }); CAM.detK = FaceDetector; }
+      const r = await CAM.det.detect(v);
+      CAM.face = r && r[0] ? r[0].boundingBox : null;
+    }
+  } catch (e) { CAM.noDet = true; CAM.face = null; }
+  CAM.busy = false;
+  camHatPaint(v);
+}
+
+function camHatNext() {
+  CAM.hat = CAM.hat < 0 ? Math.floor(Math.random() * HATS.length) : (CAM.hat + 1 + Math.floor(Math.random() * (HATS.length - 1))) % HATS.length;
+  camHatPaint($('cam-video'));
+}
+function camHatToggle() {
+  if (CAM.hat >= 0) { CAM.off = CAM.hat; CAM.hat = -1; } else CAM.hat = CAM.off;
+  camHatPaint($('cam-video'));
+}
+
+function camErr(e) {
+  const n = e && e.name;
+  if (n === 'NotAllowedError' || n === 'SecurityError') return 'ไม่ได้อนุญาตให้ใช้กล้อง — กดอนุญาตที่เบราว์เซอร์/ตั้งค่าแอป';
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') return (e && e.message) || 'ไม่พบกล้อง — ตรวจว่าเสียบ USB แน่นและอุปกรณ์รู้จักกล้อง';
+  if (n === 'NotReadableError') return 'กล้องถูกโปรแกรมอื่นใช้อยู่ — ปิดโปรแกรมนั้นก่อน';
+  return (e && e.message) || 'เปิดกล้องไม่ได้';
+}
+
+async function camStart() {
+  if (CAM.stream) return true;
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw { name: 'NotFoundError', message: 'เบราว์เซอร์/แอปนี้ไม่รองรับกล้อง' };
+    CAM.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    CAM.err = '';
+    CAM.hat = hatOn() ? Math.floor(Math.random() * HATS.length) : -1; CAM.off = Math.max(CAM.hat, 0); CAM.face = null; CAM.noDet = false;
+    if (typeof setInterval === 'function') CAM.timer = setInterval(camTick, 400);
+    return true;
+  } catch (e) { CAM.stream = null; CAM.err = camErr(e); return false; }
+}
+
+function camStop() {
+  if (CAM.timer && typeof clearInterval === 'function') clearInterval(CAM.timer);
+  CAM.timer = 0; CAM.face = null;
+  if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop());
+  CAM.stream = null;
+}
+
+const camReady = v => !!(CAM.stream && v && v.videoWidth > 0 && v.readyState >= 2);
+
+const camStamp = name => {
+  const d = new Date(), z = n => String(n).padStart(2, '0');
+  return name + ' · ' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds());
+};
+
+/** เฟรมปัจจุบัน → data URL JPEG · แถบชื่อ/เวลาประทับบนรูป (กันเอารูปเก่ามาอ้าง) · ใหญ่เกินก็ลดคุณภาพ */
+function camSnap(video, stamp) {
+  const d = camFit(video.videoWidth, video.videoHeight, CAM_MAX), c = document.createElement('canvas');
+  c.width = d.w; c.height = d.h;
+  const g = c.getContext('2d');
+  g.drawImage(video, 0, 0, d.w, d.h);
+  if (CAM.hat >= 0) {                      /* หมวกติดไปในรูปที่เก็บ — วาดก่อนแถบชื่อ/เวลา แถบจึงไม่ถูกบัง */
+    const k = d.w / video.videoWidth, f = CAM.face;
+    const p = hatPlace(f ? { x: f.x * k, y: f.y * k, width: f.width * k, height: f.height * k } : null, d.w, d.h);
+    if (p) hatDraw(g, CAM.hat, p.cx, p.base, p.w);
+  }
+  if (stamp) {
+    const bar = Math.max(18, Math.round(d.h * 0.06));
+    g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, d.h - bar, d.w, bar);
+    g.fillStyle = '#fff'; g.font = Math.round(bar * 0.62) + "px 'Noto Sans Thai Looped', sans-serif"; g.textBaseline = 'middle';
+    g.fillText(stamp, 8, d.h - bar / 2);
+  }
+  let q = CAM_Q, url = c.toDataURL('image/jpeg', q);
+  while (url.length > CAM_URL_MAX && q > 0.3) { q -= 0.1; url = c.toDataURL('image/jpeg', q); }
+  return url;
+}
+
+function camPaint() {
+  const st = $('cam-status'), rt = $('cam-retry');
+  if (!st) return;
+  const ok = !!CAM.stream;
+  st.innerHTML = ok ? '✅ กล้องพร้อม' : '⚠ ' + esc(CAM.err || 'กล้องยังไม่พร้อม');
+  st.className = 'text-sm font-medium ' + (ok ? 'text-teal-700' : 'text-red-600');
+  if (rt) rt.classList.toggle('hidden', ok);
+}
+
+/** เรียกทุกครั้งที่วาดหน้าเบิก — เปิดกล้องผูกกับ <video> ใหม่ (ถ้าเปิดอยู่แล้วไม่ขอสิทธิ์ซ้ำ) */
+async function camSync() {
+  const box = $('cam-box');
+  if (!box) return;
+  if (!camOn()) { box.classList.add('hidden'); camStop(); return; }
+  box.classList.remove('hidden');
+  const ok = await camStart(), v = $('cam-video');
+  if (ok && v) { v.srcObject = CAM.stream; try { await v.play(); } catch (e) { /* เล่นอัตโนมัติถูกกัน ก็ยังถ่ายเฟรมได้เมื่อมีภาพ */ } }
+  camPaint();
+}
+
+async function camRetry() { camStop(); await camSync(); }
+
+async function camUpload(url, ref) {
+  try { return await api('uploadIssuePhoto', url, ref); }
+  catch (e) {
+    if (/บันทึกไปแล้ว|บัญชีอื่น|รหัสอ้างอิง|JPEG|ใหญ่เกิน|เล็กผิดปกติ/.test(e.message)) throw e;     /* ผิดที่ข้อมูล ไม่ใช่เน็ต — ลองซ้ำไม่ช่วย */
+    return await api('uploadIssuePhoto', url, ref);
+  }
+}
+
+/**
+ * ถ่าย + อัป ก่อนเรียก issue() — true = พร้อมเบิก (doc มีรูปที่อัปแล้ว หรือ doc.noPhoto) · false = ผู้ใช้ยกเลิก
+ * ช่างกล้องใช้ไม่ได้ = โยน error (เบิกไม่ได้) · หัวหน้าเลือกข้ามได้พร้อมเหตุผล
+ */
+async function camAttach(doc) {
+  const v = $('cam-video');
+  let problem = '';
+  if (!camReady(v)) problem = CAM.err || 'กล้องยังไม่พร้อม';
+  else {
+    try {
+      await camUpload(camSnap(v, camStamp(can('LEAD') ? (S.target.requester || ME.name) : ME.name)), doc.ref);
+      return true;
+    } catch (e) { problem = 'ส่งรูปไม่สำเร็จ: ' + e.message; }
+  }
+  if (!can('LEAD')) throw new Error(problem + ' — ถ้ากล้องเสีย ให้หัวหน้าช่างเข้าระบบมาเบิกแทนแล้วระบุเหตุผล');
+  const reason = await askNoPhoto(problem);
+  if (!reason) return false;
+  doc.noPhoto = { reason: reason };
+  return true;
+}
+
+function askNoPhoto(problem) {
+  return new Promise(resolve => {
+    CAM_ASK = resolve;
+    openModal(
+      `<h2 class="text-lg font-bold">เบิกโดยไม่มีรูป?</h2>
+       <p class="text-sm text-slate-600 mt-2">${esc(problem)}</p>
+       <label class="block text-xs text-slate-500 mt-3">เหตุผลที่เบิกโดยไม่มีรูป *</label>
+       <input id="np-reason" class="field" placeholder="เช่น กล้องทีวีไม่ติด">
+       <p class="text-xs text-slate-400 mt-2">ระบบบันทึกว่า “เบิกไม่มีรูป” พร้อมเหตุผลและชื่อคุณ หัวหน้าตรวจย้อนหลังได้</p>`,
+      `<button onclick="camAskDone('')" class="btn btn-soft">ยกเลิก</button>
+       <button onclick="camAskDone($('np-reason').value)" class="btn btn-danger ml-auto px-5">เบิกโดยไม่มีรูป</button>`);
+  });
+}
+function camAskDone(v) {
+  const r = CAM_ASK; CAM_ASK = null; closeModal();
+  if (r) r(String(v || '').trim() || null);
+}
+
+/** ทดสอบกล้องจากหน้าตั้งค่า — เปิดดูภาพสด + ถ่ายรูปทดสอบ (ไม่อัป ไม่บันทึกอะไร) */
+async function openCamTest() {
+  openModal(
+    `<h2 class="text-lg font-bold">ทดสอบกล้อง</h2>
+     <video id="ct-video" autoplay muted playsinline style="width:100%;max-height:300px;background:#0f172a;border-radius:12px;margin-top:10px;transform:scaleX(-1)"></video>
+     <div id="ct-status" class="text-sm mt-2"></div>
+     <div id="ct-shot" class="mt-2"></div>`,
+    `<button onclick="camTestSnap()" class="btn btn-primary">📸 ถ่ายรูปทดสอบ</button>
+     <button onclick="camTestClose()" class="btn btn-ink ml-auto px-5">ปิดกล้อง</button>`);
+  const ok = await camStart(), v = $('ct-video');
+  if (ok && v) { v.srcObject = CAM.stream; try { await v.play(); } catch (e) { /* ดู camTestSnap */ } }
+  $('ct-status').innerHTML = ok ? '<span class="text-teal-700">✅ เปิดกล้องได้ — ถ้าเห็นภาพสดด้านบน แปลว่าใช้เบิกจริงได้</span>' : '<span class="text-red-600">⚠ ' + esc(CAM.err) + '</span>';
+}
+function camTestSnap() {
+  const v = $('ct-video');
+  if (!camReady(v)) { $('ct-shot').innerHTML = '<span class="text-red-600 text-sm">ยังไม่มีภาพจากกล้อง</span>'; return; }
+  const url = camSnap(v, camStamp(ME.name));
+  $('ct-shot').innerHTML = `<img src="${url}" alt="" style="max-width:100%;border-radius:8px"><div class="text-xs text-slate-500 mt-1">ขนาดไฟล์ที่จะอัป ≈ ${Math.round(url.length * 0.75 / 1024)} KB (ย่อเหลือด้านยาว ${CAM_MAX}px)</div>`;
+}
+function camTestClose() { camStop(); closeModal(); }
 
 function viewIssue() {
   const cats = ['ทั้งหมด'].concat(Array.from(new Set(S.parts.map(p => p.category))).sort());
@@ -444,7 +816,7 @@ function viewIssue() {
               <input id="tg-dept" value="${esc(S.target.dept)}" oninput="S.target.dept=this.value" class="field">
             </div>
           </div>
-          <div>
+          <div id="tg-req-box">
             <label class="block text-xs text-slate-500">ผู้เบิก</label>
             ${can('LEAD')
               ? `<input id="tg-req" value="${esc(S.target.requester || ME.name)}" oninput="S.target.requester=this.value"
@@ -454,6 +826,25 @@ function viewIssue() {
                    ${avatarHtml(ME, 22)}<span class="truncate">${esc(ME.name)}</span>
                  </div>
                  <p class="text-xs text-slate-400 mt-1">ชื่อผู้เบิกมาจากบัญชีที่เข้าระบบ แก้ไม่ได้</p>`}
+          </div>
+
+          <div id="cam-box" class="${camOn() ? '' : 'hidden'} rounded-xl bg-slate-100 p-2">
+            <div class="flex gap-2 items-center">
+              <div style="position:relative;width:112px;height:84px;flex:none">
+                <video id="cam-video" autoplay muted playsinline
+                       style="width:112px;height:84px;object-fit:cover;border-radius:8px;background:#0f172a;transform:scaleX(-1)"></video>
+                <canvas id="cam-hat" width="224" height="168" style="position:absolute;left:0;top:0;width:112px;height:84px;pointer-events:none"></canvas>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div id="cam-status" class="text-sm font-medium text-slate-500">กำลังเปิดกล้อง…</div>
+                <div class="text-xs text-slate-500">ระบบถ่ายรูปผู้เบิกทุกครั้งที่กดเบิก เพื่อเป็นหลักฐานการเบิก</div>
+                <button id="cam-retry" onclick="camRetry()" class="btn btn-ghost px-2 text-xs hidden">ลองเปิดกล้องอีกครั้ง</button>
+                <div class="${hatOn() ? '' : 'hidden'}">
+                  <button onclick="camHatNext()" class="btn btn-ghost px-2 text-xs">🎲 สุ่มหมวก</button>
+                  <button onclick="camHatToggle()" class="btn btn-ghost px-2 text-xs">🎩 เปิด/ปิดหมวก</button>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div class="flex items-baseline justify-between pt-1">
@@ -482,6 +873,7 @@ function viewIssue() {
   box.focus();
   renderParts();
   renderCart();
+  camSync();
 }
 
 function toggleCart(open) {
@@ -561,6 +953,10 @@ function readScan(raw) {
   if (!code) return false;
   const hit = S.parts.find(p => p.part.toLowerCase() === code.toLowerCase());
   if (hit) { S.filter = ''; addLine(hit.part); return true; }
+  // แท็กเครื่องมือ (TL0001) → การ์ดเครื่องมือ: ยืม/คืน/ดูสถานะสอบเทียบ ไม่ใช่ค้นในรายการอะไหล่
+  if (/^TL\d+$/i.test(code)) { openToolByScan(code); return true; }
+  // แท็กหลอด UV (UV-L-261126-01) → การ์ดหลอด: ติดตั้ง/ถอด/ดูอายุใช้งาน
+  if (/^UV-L-\d{6}-\d{2,}$/i.test(code)) { openLampByScan(code); return true; }
   S.filter = code;
   renderParts();
   toast('ไม่พบรหัส ' + code + ' — ค้นจากชื่อแทน');
@@ -620,6 +1016,7 @@ function renderCart() {
     </div>`;
   }).join('') : '<p class="text-slate-400 text-sm p-2">สแกนหรือแตะอะไหล่เพื่อใส่ตะกร้า</p>';
 
+  fxPop('#cart-lines .flash');
   S.flash = null;
   $('cart-count').textContent = lines.length + ' รายการ';
   $('cart-total').textContent = cost(total);
@@ -631,11 +1028,13 @@ function doIssue(btn) {
   run(btn, async () => {
     const lines = cartLines().map(l => ({ part: l.part, qty: l.qty, note: l.note }));
     if (!lines.length) return;
-    const r = await api('issue', {
+    const doc = {
       machine: S.target.machine, jobNo: S.target.jobNo, dept: S.target.dept,
       requester: can('LEAD') ? S.target.requester : '', note: S.target.note,
       lines: lines, ref: S.ref
-    });
+    };
+    if (camOn() && !(await camAttach(doc))) return;       /* ถ่าย+อัปรูปก่อน — ไม่ได้รูปและไม่ข้าม = ไม่เบิก */
+    const r = await api('issue', doc);
     S.cart = {};
     S.ref = newRef();                 // ตะกร้าใหม่ = ref ใหม่
     S.target.jobNo = '';
@@ -652,9 +1051,12 @@ function doIssue(btn) {
 function slipDone(r) {
   openModal(
     `<div class="text-center">
-       <div class="text-4xl">✅</div>
+       <svg class="mx-auto" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#0f766e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+         <circle cx="12" cy="12" r="10"/><path class="tick" pathLength="1" stroke-dasharray="1" d="M7.5 12.5l3 3 6-6.5"/></svg>
        <h2 class="text-lg font-bold mt-1">เบิกสำเร็จ</h2>
        <p class="text-sm text-slate-500">เลขที่ ${esc(r.issueId)}</p>
+       ${r.photo === 'OK' ? '<p class="text-xs text-teal-700 mt-1">📷 บันทึกรูปหลักฐานแล้ว</p>'
+         : r.photo === 'SKIPPED' ? '<p class="text-xs text-red-600 mt-1">⚠ เบิกโดยไม่มีรูป (บันทึกเหตุผลแล้ว)</p>' : ''}
      </div>
      <table class="w-full text-sm mt-4">
        <tr class="text-left text-slate-500"><th>อะไหล่</th><th class="text-right">จำนวน</th>
@@ -674,6 +1076,7 @@ function slipDone(r) {
     `<button onclick="printSlip()" class="btn btn-soft">🖨 พิมพ์ใบเบิก</button>
      <button onclick="closeModal()" class="btn btn-primary ml-auto px-5">เบิกรายการต่อไป</button>`);
   LAST_ISSUE = r;
+  fxTick();
 }
 
 let LAST_ISSUE = null;

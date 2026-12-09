@@ -11,9 +11,10 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap">
 <script src="https://cdn.tailwindcss.com"></script>
 <!-- แท็กติดหน้าช่องเก็บ: บาร์โค้ดวาดด้วยไลบรารี ไม่วาดมือ —
-     ลาย Code128 ที่ผิดหนึ่งเส้น = สติกเกอร์ทั้งแผ่นที่สแกนไม่ออก -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+     ลาย Code128 ที่ผิดหนึ่งเส้น = สติกเกอร์ทั้งแผ่นที่สแกนไม่ออก
+
+     ไม่โหลดที่นี่ — ดู loadLabelLibs() ใน Admin.js โหลดตอนเข้าหน้าแท็ก
+     ช่างเปิดแอปวันละหลายครั้ง แต่คนพิมพ์แท็กคือวิศวกร นาน ๆ ครั้ง -->
 <style>
   /* =====================================================================
      DESIGN TOKENS
@@ -159,6 +160,15 @@
   .labels .label svg, .labels .label canvas, .labels .label img { display: block; max-width: 100%; }
   /* qrcodejs วาดทั้ง canvas และ img — เอาแค่ canvas (เจาะจงในกล่องรหัส ไม่โดนโลโก้) */
   .labels .label .code img { display: none; }
+  /* แท็กเครื่องมือขนาดเล็ก (สูงไม่เกิน 25mm): รหัสซ้าย ข้อความขวา — เรียงแนวตั้งแล้วรหัสกินที่หมด */
+  .labels .label.tiny { flex-direction: row; justify-content: flex-start; text-align: left;
+                        padding: .6mm; gap: 1mm; }
+  .labels .label.tiny .code { flex: none; }
+  .labels .label.tiny .txt  { flex: 1 1 0; min-width: 0; overflow: hidden; display: flex;
+                              flex-direction: column; justify-content: center; line-height: 1.05; }
+  .labels .label.tiny .txt > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .labels .label.tiny .txt .id  { font-family: 'Inter', monospace; font-weight: 800; }
+  .labels .label.tiny .txt .nm2 { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 
   #label-preview .sheet { background: #fff; box-shadow: var(--shadow-2); margin: 0 auto 8mm; }
   #label-preview .label { outline: 1px dashed #cbd5e1; outline-offset: -1px; }
@@ -194,6 +204,10 @@
 
       <!-- อยู่ที่ไหน: หนึ่งตัวควบคุมสองสถานะ ไม่ใช่สองปุ่มแย่งกัน -->
       <nav id="seg" class="flex gap-1 p-1 rounded-xl bg-slate-100 shrink-0"></nav>
+
+      <!-- ปุ่มทัวร์อยู่ชิดแถบแท็บ ไม่อยู่ท้ายแถว: จอ 640-900px แถวหัวจอกว้างเกิน ปุ่มท้ายแถวจะตกขอบ -->
+      <button id="tourBtn" title="ทัวร์แนะนำการใช้งาน" aria-label="ทัวร์แนะนำการใช้งาน"
+              class="hidden rounded-lg text-lg hover:bg-slate-100 shrink-0" style="width:36px;height:36px">&#127891;</button>
 
       <div class="flex-1 min-w-0"></div>
 
@@ -295,4 +309,6 @@
 
 <?!= include('App.js') ?>
 <?!= include('Admin.js') ?>
+<?!= include('Tour') ?>
+<script>const START_PAGE = '<?= startPage ?>';</script>
 <script>boot();</script>

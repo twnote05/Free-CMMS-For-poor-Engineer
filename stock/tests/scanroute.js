@@ -72,6 +72,36 @@ onScanned('ไม่มีรหัสนี้');
 ok(/ไม่พบรหัส/.test(toasts.join(' ')), 'รหัสแปลกปลอม → เตือน: ' + toasts.join(' '));
 ok(got === null, 'รหัสแปลกปลอม → ไม่เรียก callback (ไม่ใส่เข้ารายการนับ)');
 
+// ---- 3b) แท็กเครื่องมือ (TL0042) ต้องเปิดการ์ดเครื่องมือ ไม่ใช่ค้นในรายการอะไหล่ ----
+globalThis.__tool = null;
+vm.runInThisContext(app.match(/function readScan\(raw\) \{[\s\S]*?\n\}/)[0], { filename: 'app-readscan.js' });   // ตัวจริง ไม่ใช่สตับ
+vm.runInThisContext('openToolByScan = function (c) { globalThis.__tool = c; }; addLine = function () {};');
+toasts.length = 0; S.tab = 'count'; S.filter = '';
+onScanned('TL0042');
+ok(globalThis.__tool === 'TL0042', 'สแกนแท็กเครื่องมือ → openToolByScan("TL0042")');
+ok(!toasts.some(m => /ไม่พบรหัส/.test(m)), 'ไม่ฟ้อง "ไม่พบรหัส" ทั้งที่เป็นแท็กเครื่องมือ');
+ok(S.filter === '', 'ไม่เอารหัสเครื่องมือไปใส่ตัวกรองรายการอะไหล่');
+globalThis.__tool = null;
+onScanned('60002048M006-0005');
+ok(globalThis.__tool === null, 'รหัสอะไหล่ปกติไม่โดนเส้นทางเครื่องมือ');
+
+// ---- 3c) แท็กหลอด UV (UV-L-261126-01) ต้องเปิดการ์ดหลอด ไม่ใช่ค้นในรายการอะไหล่ ----
+globalThis.__lamp = null;
+vm.runInThisContext('openLampByScan = function (c) { globalThis.__lamp = c; };');
+vm.runInThisContext(app.match(/function readScan\(raw\) \{[\s\S]*?\n\}/)[0], { filename: 'app-readscan2.js' });
+toasts.length = 0; S.tab = 'count'; S.filter = '';
+onScanned('UV-L-261126-01');
+ok(globalThis.__lamp === 'UV-L-261126-01', 'สแกนแท็กหลอด → openLampByScan("UV-L-261126-01")');
+ok(!toasts.some(m => /ไม่พบรหัส/.test(m)) && S.filter === '', 'แท็กหลอดไม่ถูกเอาไปค้นเป็นชื่ออะไหล่');
+globalThis.__lamp = null;
+onScanned('uv-l-261126-102');            // ลำดับเกิน 99 = 3 หลัก · ตัวพิมพ์เล็กก็ต้องเข้า
+ok(globalThis.__lamp === 'uv-l-261126-102', 'แท็กหลอดลำดับ 3 หลัก/ตัวพิมพ์เล็ก เข้าเส้นทางหลอด');
+globalThis.__lamp = null;
+vm.runInThisContext('renderParts = function () {};');     // readScan ตัวจริงเรียกตอนรหัสไม่ตรงอะไรเลย
+onScanned('UV-L-2611-01');               // วันที่ไม่ครบ 6 หลัก = ไม่ใช่แท็กหลอด
+ok(globalThis.__lamp === null, 'รหัสที่ไม่ตรงรูปแบบแท็กหลอดไม่เข้าเส้นทางหลอด');
+S.filter = '';
+
 // ---- 4) สแกนหน้าเบิก (ไม่มีใครจอง) ----
 let scanned = null;
 vm.runInThisContext('readScan = function (c) { globalThis.__got = c; return true; };');

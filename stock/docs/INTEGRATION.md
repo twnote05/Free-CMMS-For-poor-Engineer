@@ -52,7 +52,7 @@ not notice until the numbers are already wrong.
 
 ## 3. Data model
 
-One Google Spreadsheet, 14 sheets. Column indexes are 0-based and defined at the top of
+One Google Spreadsheet, 15 sheets. Column indexes are 0-based and defined at the top of
 `Code.gs` — read them there rather than counting columns by hand.
 
 ### Core
@@ -66,6 +66,12 @@ One Google Spreadsheet, 14 sheets. Column indexes are 0-based and defined at the
 
 `Stock_Moves.Qty` is **signed**: positive = in, negative = out. Stock card balances are
 computed by summing this column in timestamp order.
+
+Supervisor issue recovery appends a `RETURN` row to `Issues` and a positive `RETURN`
+movement to `Stock_Moves`, restoring quantity to its original batches. The face photo is
+stored in a private Drive folder. Supervisors retrieve it through the authenticated
+`getRecoveryEvidence` API. A `PENDING` row in `Recovery_Log` means a write was interrupted;
+review it before attempting another recovery for that issue.
 
 ### Supporting
 
@@ -81,6 +87,7 @@ computed by summing this column in timestamp order.
 | `Settings` | Key/value config |
 | `Audit_Logs` | Who changed what, field-level before/after |
 | `Batches_Archive` | Depleted batches moved out to keep the live sheet small |
+| `Recovery_Log` | Recovery reason, quantity, private Drive evidence ID, and completion status |
 
 ---
 

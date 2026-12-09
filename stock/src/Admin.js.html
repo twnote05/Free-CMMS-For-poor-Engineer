@@ -11,7 +11,7 @@ function viewInventory() {
   const stockValue = S.parts.reduce((s, p) => s + p.value, 0);
   $('view').innerHTML = `
     <div class="h-full overflow-y-auto p-4">
-      ${S.dupes.length ? `<div class="rounded-xl bg-red-50 text-red-800 p-3 mb-3 text-sm">
+      ${S.dupes.length ? `<div id="inv-dupes" class="rounded-xl bg-red-50 text-red-800 p-3 mb-3 text-sm">
         <b>⚠ รหัสอะไหล่ซ้ำในชีต Parts:</b> ${S.dupes.map(esc).join(', ')}<br>
         คงเหลือและมูลค่าของรหัสเหล่านี้ถูกนับซ้ำทุกแถว — เปิดชีต <b>Parts</b> ลบแถวที่เกินออกก่อนเชื่อตัวเลข
         (รหัสที่ต่างกันแค่ตัวพิมพ์ใหญ่เล็กนับเป็นซ้ำ)
@@ -22,8 +22,10 @@ function viewInventory() {
         <select id="inv-loc" onchange="renderInv()" class="field w-44"></select>
         <label class="flex items-center gap-2 text-sm"><input id="inv-low" type="checkbox" onchange="renderInv()"> ถึงจุดสั่งซื้อ</label>
         <label class="flex items-center gap-2 text-sm"><input id="inv-exp" type="checkbox" onchange="renderInv()"> ใกล้/เลยวันหมดอายุ</label>
+        <label class="flex items-center gap-2 text-sm"><input id="inv-nopic" type="checkbox" onchange="renderInv()"> ยังไม่มีรูป</label>
+        <span id="inv-picsum" class="text-xs text-slate-500"></span>
         ${can('LEAD') ? `<button onclick="editPart()" class="btn btn-ink text-sm">+ เพิ่มอะไหล่</button>` : ''}
-        ${S.costHidden ? '' : `<span class="ml-auto text-sm text-slate-500">มูลค่าสต๊อกรวม: <b>${money(stockValue)}</b></span>`}
+        ${S.costHidden ? '' : `<span id="inv-value" class="ml-auto text-sm text-slate-500">มูลค่าสต๊อกรวม: <b>${money(stockValue)}</b></span>`}
       </div>
       <div id="inv-list" class="space-y-2"></div>
     </div>`;
@@ -39,20 +41,13 @@ function viewInventory() {
 
 const NO_LOC = 'ยังไม่กำหนดที่เก็บ';
 
-// A1 < A2 < A10 — เรียงส่วนที่เป็นตัวเลขแบบตัวเลข ไม่งั้น A10 ไปอยู่ก่อน A2
+// A1 < A2 < A10 — numeric:true เรียงช่วงที่เป็นตัวเลขแบบตัวเลข ไม่งั้น A10 ไปอยู่ก่อน A2
 // และดันกองที่ยังไม่กำหนดที่เก็บไว้ท้ายสุดเสมอ
+const LOC_ORDER = new Intl.Collator(undefined, { numeric: true });
 function cmpLoc(a, b) {
   if (a === NO_LOC) return 1;
   if (b === NO_LOC) return -1;
-  const split = s => (String(s).match(/\d+|\D+/g) || []).map(x => /^\d/.test(x) ? +x : x);
-  const A = split(a), B = split(b);
-  for (let i = 0; i < Math.max(A.length, B.length); i++) {
-    if (A[i] === undefined) return -1;
-    if (B[i] === undefined) return 1;
-    if (A[i] === B[i]) continue;
-    return typeof A[i] === typeof B[i] ? (A[i] > B[i] ? 1 : -1) : String(A[i]).localeCompare(String(B[i]));
-  }
-  return 0;
+  return LOC_ORDER.compare(String(a), String(b));
 }
 
 // ช่อง Image ถูกเติมลิงก์ค้นรูปจาก "ชื่อ" ไว้ให้ทุกแถวแล้วตอนติดตั้ง
@@ -67,11 +62,15 @@ function renderInv() {
   const q = ($('inv-q').value || '').trim().toLowerCase();
   const lowOnly = $('inv-low').checked;
   const expOnly = $('inv-exp').checked;
+  const noPicOnly = $('inv-nopic').checked;
   S.invLoc = $('inv-loc') ? $('inv-loc').value : '';
   const badParts = new Set(S.batches.filter(b => b.status !== 'OK').map(b => b.part));
+  // รูปจริงเท่านั้นที่นับ: ลิงก์ค้นรูปจาก Google ที่ติดตั้งให้ทุกแถวไม่ใช่รูป (hasPhoto ตัดออกให้แล้ว)
+  const withPic = S.parts.filter(p => hasPhoto(p.image)).length;
+  $('inv-picsum').textContent = `📷 มีรูปแล้ว ${withPic}/${S.parts.length}`;
 
   const list = S.parts.filter(p =>
-    (!lowOnly || p.low) && (!expOnly || badParts.has(p.part)) &&
+    (!lowOnly || p.low) && (!expOnly || badParts.has(p.part)) && (!noPicOnly || !hasPhoto(p.image)) &&
     (!S.invLoc || (p.location || NO_LOC) === S.invLoc) &&
     (!q || p.name.toLowerCase().includes(q) || p.part.toLowerCase().includes(q) ||
      String(p.location).toLowerCase().includes(q)));
@@ -80,7 +79,7 @@ function renderInv() {
   list.forEach(p => { const k = p.location || NO_LOC; (groups[k] = groups[k] || []).push(p); });
   const keys = Object.keys(groups).sort(cmpLoc);
   // ค้นหา/กรองอยู่ = กางให้เลย ไม่ต้องคลิกซ้ำ · ดูทั้งคลัง = พับไว้ ไม่งั้นได้ 997 แถวรวด
-  const openAll = !!(q || lowOnly || expOnly || S.invLoc);
+  const openAll = !!(q || lowOnly || expOnly || noPicOnly || S.invLoc);
 
   $('inv-list').innerHTML = keys.length ? keys.map(loc => {
     const items = groups[loc];
@@ -91,6 +90,7 @@ function renderInv() {
         <span class="font-semibold text-sm">${loc === NO_LOC ? '❓' : '📍'} ${esc(loc)}</span>
         <span class="text-xs text-slate-400">· ${items.length} รายการ</span>
         ${low ? `<span class="chip bg-red-100 text-red-700">ถึงจุดสั่งซื้อ ${low}</span>` : ''}
+        <span class="text-xs text-slate-400 ml-auto" title="จำนวนอะไหล่ในที่เก็บนี้ที่ใส่รูปแล้ว">📷 ${items.filter(p => hasPhoto(p.image)).length}/${items.length}</span>
       </summary>
       <div class="px-2 pb-2 space-y-1">${items.map(p => partRow(p, badParts)).join('')}</div>
     </details>`;
@@ -110,6 +110,8 @@ function partRow(p, badParts) {
             }" title="Level ความจำเป็น">${esc(p.level)}</span>` : ''}
             ${p.low ? '<span class="ml-2 chip bg-red-100 text-red-700">ถึงจุดสั่งซื้อ</span>' : ''}
             ${badParts.has(p.part) ? '<span class="ml-1 chip bg-amber-100 text-amber-800">หมดอายุ</span>' : ''}
+            ${hasPhoto(p.image) ? '<span class="ml-1 chip bg-teal-50 text-teal-700" title="ใส่รูปอะไหล่แล้ว">📷 ✓</span>'
+                                 : '<span class="ml-1 chip bg-slate-100 text-slate-400" title="ยังไม่มีรูปอะไหล่">ไม่มีรูป</span>'}
           </div>
           <div class="text-xs text-slate-500">${esc(p.part)} · ${esc(p.category)}
             ${p.machine ? ' · เครื่อง ' + esc(p.machine) : ''}</div>
@@ -167,9 +169,8 @@ function newPartForRecv() {
 function editPart(part) {
   const p = part ? byPart(part) : { part: '', name: '', category: '', unit: 'ชิ้น', location: '',
                                     cost: 0, min: 0, max: 0, moq: 0, level: '', supplier: '', machine: '', image: '' };
-  const f = (id, label, value, type) => `
-    <label class="block text-xs text-slate-500 mt-2">${label}</label>
-    <input id="pf-${id}" ${type ? `type="${type}" step="0.01" min="0"` : ''} value="${esc(value)}" class="field">`;
+  const f = (id, label, value, type) =>
+    field('pf-' + id, label, value, type ? `type="${type}" step="0.01" min="0"` : '');
   const sel = (id, list, cur, labelFn) => `
     <select id="pf-${id}" onchange="previewCode()" class="field">
       ${(S.codes[list] || []).map(x =>
@@ -193,7 +194,7 @@ function editPart(part) {
          <div><label class="block text-xs text-slate-500">Type</label>
            ${sel('gType', 'TYPE', '01', x => x.key + ' = ' + (x.th || x.en))}</div>
          <div><label class="block text-xs text-slate-500">หมวดชนิด</label>
-           <div class="flex gap-1">
+           <div class="flex gap-2">
              <select id="pf-gCat" onchange="previewCode()" class="field flex-1 min-w-0">
                <option value="">— เลือกหมวด —</option>
                ${(S.codes.CATEGORY || []).map(x =>
@@ -237,8 +238,7 @@ function editPart(part) {
      </div>
      <p class="text-xs text-slate-400 mt-2">Min คือจุดที่ขึ้นเตือนและถูกดึงเข้าใบสั่งซื้อ · Max คือจำนวนที่จะเติมขึ้นไปถึง
         (ไม่ตั้ง Max ระบบใช้ 2 × Min) · MOQ ทำให้จำนวนในใบสั่งซื้อถูกปัดขึ้นเป็นจำนวนเท่า เช่น MOQ 25 ต้องการ 2 ก็สั่ง 25</p>`,
-    `<button onclick="closeModal()" class="btn btn-soft">ยกเลิก</button>
-     <button onclick="savePartForm(this)" class="btn btn-ink ml-auto px-5">บันทึก</button>`);
+    saveFoot('savePartForm(this)'));
 }
 
 /** รหัสที่ preview เติมให้ล่าสุด — ถ้าผู้ใช้ไม่ได้แก้ทับ เซิร์ฟเวอร์จะออกเลขใหม่ให้ตอนบันทึก */
@@ -289,12 +289,11 @@ function openNewCat() {
      <label class="block text-xs text-slate-500 mt-3">ชื่อหมวด (อังกฤษ)</label>
      <input id="nc-en" class="field" placeholder="เช่น Proximity Sensor">
 
-     <label class="block text-xs text-slate-500 mt-2">ชื่อหมวด (ไทย)</label>
-     <input id="nc-th" class="field" placeholder="เช่น พร็อกซิมิตี้เซนเซอร์">
+     ${field('nc-th', 'ชื่อหมวด (ไทย)', '', 'placeholder="เช่น พร็อกซิมิตี้เซนเซอร์"')}
 
-     <label class="block text-xs text-slate-500 mt-2">อักษรย่อ 4 ตัว *</label>
-     <input id="nc-code4" class="field font-mono uppercase" maxlength="4" placeholder="P010"
-            oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')">
+     ${field('nc-code4', 'อักษรย่อ 4 ตัว *', '',
+             `class="field font-mono uppercase" maxlength="4" placeholder="P010"
+              oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')"`)}
      <p class="text-xs text-slate-400 mt-1">A-Z หรือ 0-9 รวม 4 ตัวพอดี · ต้องไม่ซ้ำกับหมวดที่มีอยู่ ระบบตรวจให้</p>
 
      <div id="nc-msg" class="mt-2 text-sm"></div>`,
@@ -355,8 +354,7 @@ function savePartForm(btn) {
 
 function archivePartAsk(btn, part) {
   openModal(`<p>เลิกใช้อะไหล่ <b>${esc(part)}</b> ? ประวัติและ batch ยังอยู่ แต่จะไม่ขึ้นในหน้าเบิก</p>`,
-    `<button onclick="closeModal()" class="btn btn-soft">ยกเลิก</button>
-     <button onclick="doArchivePart(this,'${esc(part)}')" class="btn btn-danger ml-auto px-5">เลิกใช้</button>`);
+    saveFoot(`doArchivePart(this,'${esc(part)}')`, 'เลิกใช้', 'btn-danger'));
 }
 
 function doArchivePart(btn, part) {
@@ -376,10 +374,8 @@ function editBatch(id) {
      <p class="text-xs text-slate-400">แก้ได้แค่วันหมดอายุและต้นทุน — จำนวนเปลี่ยนได้ทางการนับสต๊อกเท่านั้น</p>
      <label class="block text-xs text-slate-500 mt-3">วันหมดอายุ</label>
      <input id="bf-exp" type="date" value="${esc(b.expiry)}" class="field">
-     <label class="block text-xs text-slate-500 mt-2">ต้นทุน/หน่วย</label>
-     <input id="bf-cost" type="number" step="0.01" min="0" value="${b.cost}" class="field">`,
-    `<button onclick="closeModal()" class="btn btn-soft">ยกเลิก</button>
-     <button onclick="saveBatchForm(this,'${esc(id)}')" class="btn btn-ink ml-auto px-5">บันทึก</button>`);
+     ${field('bf-cost', 'ต้นทุน/หน่วย', b.cost, 'type="number" step="0.01" min="0"')}`,
+    saveFoot(`saveBatchForm(this,'${esc(id)}')`));
 }
 
 function saveBatchForm(btn, id) {
@@ -450,6 +446,8 @@ function renderCard() {
     `<h2 class="text-lg font-bold">บัตรสต๊อก · ${esc(c.name)}</h2>
      <div class="text-xs text-slate-500">${esc(c.part)}${c.location ? ' · 📍 ' + esc(c.location) : ''}
        · Min ${c.min}${c.max ? ' / Max ' + c.max : ''}${c.moq ? ' · MOQ ' + c.moq : ''}</div>
+     ${c.prevNames && c.prevNames.length
+       ? `<div id="cd-prevnames" class="text-xs text-slate-500 mt-1">เคยชื่อ: ${c.prevNames.map(esc).join(' · ')}</div>` : ''}
      ${cardImage(c)}
 
      <div class="flex flex-wrap gap-2 items-end mt-3">
@@ -494,9 +492,31 @@ function renderCard() {
            <td class="text-slate-400">${esc(String(l.user).split('@')[0])}</td>
          </tr>`).join('') || '<tr class="border-t"><td colspan="8" class="py-2 text-slate-400">ไม่มีการเคลื่อนไหวในช่วงนี้</td></tr>'}
        </table>
-     </div>`,
+     </div>
+     ${cardHistory(c)}`,
     `<button onclick="printCard()" class="btn btn-soft">🖨 พิมพ์บัตร</button>
      <button onclick="closeModal()" class="btn btn-ink ml-auto px-5">ปิด</button>`);
+}
+
+/** ชื่อช่องใน Audit_Logs (อังกฤษ) → ป้ายภาษาไทยที่ช่างอ่านรู้เรื่อง */
+const PART_FIELD_TH = { Part_No: 'รหัส', Name: 'ชื่อ', Category: 'หมวด', Unit: 'หน่วย', Location: 'ที่จัดเก็บ', Cost: 'ต้นทุน',
+                        Min_Qty: 'Min', Max_Qty: 'Max', Supplier: 'ผู้ขาย', Machine: 'ใช้กับเครื่อง', Active: 'ใช้งาน',
+                        Image: 'รูป', MOQ: 'MOQ', Level: 'Level', Position: 'ตำแหน่ง' };
+
+/** ประวัติการแก้ข้อมูลอะไหล่ชิ้นนี้ (หัวหน้าช่างขึ้นไป · c.history เป็น null สำหรับช่าง) — แถวเปลี่ยนชื่อเน้นสี */
+function cardHistory(c) {
+  if (!Array.isArray(c.history)) return '';
+  const act = { CREATE_PART: 'สร้าง', UPDATE_PART: 'แก้', ARCHIVE_PART: 'เลิกใช้' };
+  return `<div id="cd-history" class="mt-4">
+    <h3 class="text-sm font-semibold">ประวัติการแก้ไขข้อมูลอะไหล่</h3>
+    ${c.history.length ? `<div class="overflow-x-auto mt-1"><table class="w-full text-xs">
+      <tr class="text-left text-slate-500"><th class="py-1">วันเวลา</th><th>โดย</th><th>ทำ</th><th>ช่อง</th><th>จาก</th><th>เป็น</th></tr>
+      ${c.history.map(h => `<tr class="border-t ${h.field === 'Name' && h.from ? 'bg-amber-50' : ''}">
+        <td class="py-1 whitespace-nowrap">${esc(h.ts)}</td><td class="text-slate-400">${esc(String(h.user).split('@')[0])}</td>
+        <td>${esc(act[h.action] || h.action)}</td><td>${esc(PART_FIELD_TH[h.field] || h.field)}${h.field === 'Name' && h.from ? ' (เปลี่ยนชื่อ)' : ''}</td>
+        <td class="text-slate-500">${esc(h.from) || '—'}</td><td>${esc(h.to) || '—'}</td></tr>`).join('')}
+    </table></div>` : '<p class="text-xs text-slate-400 mt-1">ไม่พบประวัติการแก้ข้อมูลอะไหล่ชิ้นนี้ในบันทึกล่าสุด (ดูย้อนได้ราว 5,000 รายการล่าสุดของระบบ)</p>'}
+  </div>`;
 }
 
 function printCard() {
@@ -635,8 +655,7 @@ function askForceReceive(message) {
      <p class="text-sm mt-2">${esc(message)}</p>
      <p class="text-xs text-slate-400 mt-2">ถ้ากดยืนยัน สต๊อกจะเพิ่มอีกรอบตามจำนวนในฟอร์ม —
         ทำเมื่อเป็นของอีกล็อตที่ผู้ขายออกเลขบิลเดิมจริงเท่านั้น</p>`,
-    `<button onclick="closeModal()" class="btn btn-soft">ยกเลิก</button>
-     <button onclick="doReceive(this,true)" class="btn btn-danger ml-auto px-5">ยืนยันรับซ้ำ</button>`);
+    saveFoot('doReceive(this,true)', 'ยืนยันรับซ้ำ', 'btn-danger'));
 }
 
 function doGeneratePO(btn) {
@@ -878,6 +897,139 @@ const BLADE_ACTS = {
   NG:      { label: '✕ ใช้ไม่ได้', from: ['ติดตั้งอยู่', 'สำรอง', 'ส่งลับคม'], cls: 'btn-danger' },
   SCRAP:   { label: '🗑 ปลดระวาง', from: ['สำรอง', 'ใช้ไม่ได้', 'ส่งลับคม'], role: 'ENG', cls: 'btn-danger' }
 };
+const BLADE_DUE = 'ถึงกำหนดเปลี่ยน';
+/** ใบที่ครบเกณฑ์ชั่วโมงแล้ว — ยังใช้ต่อได้ ระบบแค่บอก คนหน้าเครื่องตัดสินจากงานที่ตีออกมาเอง */
+const isBladeDue = b => b.pct !== null && b.pct >= 100;
+
+/** บรรทัดชั่วโมงใต้ชื่อใบมีด เหลือง 80% แดงเมื่อครบ */
+function bladeHours(b) {
+  if (b.noInstallDate) {
+    return '<div class="text-xs text-amber-700 mt-0.5">⚠ ไม่มีวันติดตั้ง — คำนวณชั่วโมงไม่ได้</div>';
+  }
+  if (b.hours == null || !b.maxHours) return '';
+  const tone = b.pct >= 100 ? 'text-red-700 font-semibold'
+             : b.pct >= 80 ? 'text-amber-700' : 'text-slate-500';
+  const num = x => Number(x).toLocaleString('en-US');
+  return `<div class="text-xs ${tone} mt-0.5">${num(b.hours)} / ${num(b.maxHours)} ชม. · ${b.pct}%</div>`;
+}
+
+/* ---- มอนิเตอร์ใบมีด: แถบมาตราส่วนอายุใช้งานเทียบรอบเปลี่ยนที่ตั้งไว้ (BLADE_MAX_HOURS) ---- */
+const SCALE_TONE = { teal: '#0d9488', amber: '#f59e0b', red: '#dc2626' };
+const SCALE_SOON = 80;   // เกณฑ์เหลืองเดียวกับ bladeHours
+
+const addDaysYmd = (ymd, n) => {
+  const d = new Date(ymd + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/** ตัวเลขของแถบ — null = วาดแถบไม่ได้ (ไม่ได้ติดตั้ง / ไม่มีวันติดตั้ง / ไม่ได้ตั้งรอบเปลี่ยน / เซิร์ฟเวอร์เก่าไม่ส่งชั่วโมง)
+    limit ปัดขึ้น = วันแรกที่ pct ถึง 100 พอดี จึงตรงกับป้าย "ถึงกำหนดเปลี่ยน" ที่ใช้ pct */
+function bladeScale(b) {
+  if (b.status !== 'ติดตั้งอยู่' || b.noInstallDate || !b.install || b.pct == null || !b.maxHours) return null;
+  const limit = Math.ceil(b.maxHours / (Number(b.hoursPerDay) || 24));
+  // หลอด UV สะสมอายุข้ามการติดตั้ง (ถอดพักแล้วติดกลับ วันที่ใช้ไปแล้วไม่หาย) · ใบมีดนับใหม่ทุกครั้งที่ติดตั้ง
+  const prior = b.kind === 'lamp' ? Math.max(0, (b.days || 0) - b.runningDays) : 0;
+  const used = b.runningDays + prior;
+  return { pct: b.pct, used: used, limit: limit, left: limit - used,   // left ติดลบ = เกินกำหนด
+           tone: b.pct >= 100 ? 'red' : b.pct >= SCALE_SOON ? 'amber' : 'teal',
+           due: addDaysYmd(b.install, limit - prior) };
+}
+
+/** ตัวแถบ — สีไม่ใช่ตัวบอกอย่างเดียว: มีขีดขาวที่ 80% และข้อความกำกับเสมอ (bladeLeftText) */
+function bladeBar(b, big) {
+  const s = bladeScale(b);
+  if (!s) return '';
+  const w = Math.min(s.pct, 100);
+  return '<div class="relative rounded-full bg-slate-100 overflow-hidden" style="height:' + (big ? 14 : 8) + 'px"' +
+    ' role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + w + '"' +
+    ' aria-label="ใช้ไป ' + s.pct + '% ของรอบเปลี่ยน">' +
+    '<div class="h-full rounded-full" style="width:' + w + '%;background:' + SCALE_TONE[s.tone] + '"></div>' +
+    '<div class="absolute top-0 bottom-0" style="left:' + SCALE_SOON + '%;border-left:2px solid #fff"></div></div>';
+}
+
+function bladeLeftText(s) {
+  if (s.pct >= 100) return s.left < 0 ? 'เกินกำหนด ' + (-s.left) + ' วัน' : 'ครบกำหนดแล้ว';
+  return (s.pct >= SCALE_SOON ? 'ใกล้ครบ — ' : '') + 'เหลือ ' + s.left + ' วัน';
+}
+
+/** แถบเล็กใต้การ์ดใบมีดในรายการปกติ */
+function bladeMini(b) {
+  const bar = bladeBar(b);
+  return bar ? '<div class="mt-1 max-w-xs">' + bar + '</div>' : '';
+}
+
+function bladeMonitorRow(b) {
+  const s = bladeScale(b), lamp = b.kind === 'lamp';
+  const A = lamp ? LAMP_ACTS : BLADE_ACTS, ask = lamp ? 'askLamp' : 'askBlade';
+  // ปุ่มเฉพาะแถวที่ต้องลงมือ (ใกล้ครบ/เกิน) — ใบปกติไม่ต้องมี ไม่งั้นบนมือถือปุ่มกินที่ทุกแถว ใบปกติจัดการจากแท็บ ใบมีด/หลอด UV
+  const acts = s.pct >= SCALE_SOON ? (lamp ? ['REMOVE', 'RETIRE'] : ['REMOVE', 'SEND']).filter(k => A[k].from.indexOf(b.status) >= 0) : [];
+  const border = s.tone === 'red' ? 'border-red-300' : s.tone === 'amber' ? 'border-amber-300' : 'border-slate-200';
+  const tone = s.tone === 'red' ? 'text-red-700 font-semibold' : s.tone === 'amber' ? 'text-amber-700 font-semibold' : 'text-slate-600';
+  return '<div class="rounded-xl border ' + border + ' bg-white p-3">' +
+    '<div class="flex flex-wrap items-center gap-x-4 gap-y-1 mb-2">' +
+      '<div class="font-mono font-bold text-sm text-slate-800 min-w-[8rem]">' + (lamp ? '💡 ' : '') + esc(b.machine || '—') + ' · ' + esc(b.position || '—') + '</div>' +
+      '<div class="font-mono text-xs text-slate-500 break-all flex-1">' + esc(b.id) + (b.spec ? ' · ' + esc(b.spec) : '') + '</div>' +
+      '<div class="flex gap-2">' + acts.map(k => '<button onclick="' + ask + '(\'' + esc(b.id) + '\',\'' + k + '\')" class="btn btn-soft px-3 text-xs">' +
+        A[k].label + '</button>').join('') + '</div>' +
+    '</div>' +
+    bladeBar(b, true) +
+    '<div class="flex flex-wrap justify-between gap-x-3 gap-y-0.5 mt-1 text-xs">' +
+      '<span class="text-slate-500">' + (lamp ? 'ใช้รวม ' : 'ใช้มา ') + '<b class="text-slate-800">' + s.used + ' วัน</b> จากรอบ ' + s.limit + ' วัน · ' +
+        (lamp ? 'ติดตั้งล่าสุด ' : 'ตั้งแต่ ') + esc(b.install) + '</span>' +
+      '<span class="' + tone + '">' + bladeLeftText(s) + ' · ครบ ' + s.due + ' · ' + s.pct + '%</span>' +
+    '</div></div>';
+}
+
+function renderBladeMonitor() {
+  const inUse = S.blades.concat(S.lamps || []).filter(b => b.status === 'ติดตั้งอยู่');   // ใบมีด + หลอด UV แถบแบบเดียวกัน เรียงรวมตามความเร่งด่วน
+  const mach = {};
+  inUse.forEach(b => { const k = b.machine || NO_MACHINE; mach[k] = (mach[k] || 0) + 1; });
+  const names = Object.keys(mach).sort((a, b) => a.localeCompare(b, 'th'));
+  if (S.bladeMachine && !mach[S.bladeMachine]) S.bladeMachine = '';
+  const rows = inUse.filter(b => !S.bladeMachine || (b.machine || NO_MACHINE) === S.bladeMachine);
+  const scaled = rows.filter(b => bladeScale(b))
+    .sort((a, b) => b.pct - a.pct || (a.position || '').localeCompare(b.position || ''));
+  const plain = rows.filter(b => !bladeScale(b));
+  const over = scaled.filter(b => b.pct >= 100).length;
+  const soon = scaled.filter(b => b.pct >= SCALE_SOON && b.pct < 100).length;
+  // รอบเปลี่ยนแยกตามชนิด (ใบมีด/หลอดตั้งค่าคนละตัว) — ชนิดที่ไม่ได้ตั้งค่าแจ้งเตือนแยก ไม่ให้แถบหายเงียบ ๆ
+  const info = [], warn = [];
+  [['blade', 'ใบมีด', 'BLADE_MAX_HOURS'], ['lamp', 'หลอด UV', 'LAMP_MAX_HOURS']].forEach(([k, label, key]) => {
+    const of = rows.filter(b => (b.kind || 'blade') === k);
+    if (!of.length) return;
+    const rf = of.find(b => b.maxHours);
+    if (rf) info.push(label + ' ' + Number(rf.maxHours).toLocaleString('en-US') + ' ชม. ≈ ' + Math.ceil(rf.maxHours / (Number(rf.hoursPerDay) || 24)) + ' วัน');
+    else warn.push(label + ': ยังไม่ได้ตั้งรอบเปลี่ยน (' + key + ' = 0)');
+  });
+  const tile = (n, label, cls) => '<div class="rounded-xl px-4 py-2 ' + cls + '"><div class="text-2xl font-bold leading-none">' + n +
+    '</div><div class="text-xs mt-1">' + label + '</div></div>';
+  const chip = (label, val, n) => '<button onclick="S.bladeMachine=\'' + val + '\';renderBladeMonitor()" class="chip ' +
+    (S.bladeMachine === val ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:border-slate-400') +
+    '" style="height:32px">' + esc(label) + ' <span class="opacity-60">' + n + '</span></button>';
+  const why = b => b.noInstallDate ? '⚠ ไม่มีวันติดตั้ง — คำนวณไม่ได้'
+                 : !b.maxHours ? 'ยังไม่ได้ตั้งรอบเปลี่ยน' : 'ไม่มีข้อมูลชั่วโมงจากเซิร์ฟเวอร์';
+
+  $('asset-body').innerHTML =
+    '<div class="flex flex-wrap gap-2 items-center mb-3">' + chip('ทุกเครื่อง', '', inUse.length) +
+      names.map(n => chip('⚙️ ' + n, n, mach[n])).join('') + '</div>' +
+    (!inUse.length ? '<p class="text-slate-400">ยังไม่มีใบมีดหรือหลอด UV ที่ติดตั้งอยู่</p>' :
+      '<div class="flex flex-wrap gap-3 mb-2">' +
+        tile(over, 'ถึงกำหนดเปลี่ยน', over ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-500') +
+        tile(soon, 'ใกล้ครบ (ตั้งแต่ ' + SCALE_SOON + '%)', soon ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-500') +
+        tile(scaled.length - over - soon, 'ปกติ', 'bg-teal-50 text-teal-700') +
+        (plain.length ? tile(plain.length, 'ยังคำนวณไม่ได้', 'bg-slate-100 text-slate-600') : '') +
+      '</div>' +
+      (info.length ? '<p class="text-xs text-slate-500 mb-3">รอบเปลี่ยนที่ตั้งไว้ — ' + info.join(' · ') +
+             ' · แถบเรียงจากตัวที่ใกล้ครบที่สุด · ขีดขาวคือ ' + SCALE_SOON + '%</p>' : '') +
+      warn.map(w => '<p class="mb-3 p-2 rounded-lg bg-amber-50 text-amber-800 text-sm">' + w + ' — ตั้งค่าในหน้าตั้งค่าเพื่อให้แถบทำงาน</p>').join('') +
+      '<div class="space-y-2">' + scaled.map(bladeMonitorRow).join('') + '</div>' +
+      (plain.length ? '<div class="mt-4"><div class="text-xs text-slate-500 mb-1">ยังวาดแถบไม่ได้</div><div class="space-y-1">' +
+        plain.map(b => '<div class="text-sm rounded-lg bg-slate-50 px-3 py-1.5"><span class="font-mono">' + esc(b.machine || '—') + ' · ' +
+          esc(b.position || '—') + ' · ' + esc(b.id) + '</span> <span class="text-slate-500">' + why(b) + '</span></div>').join('') +
+        '</div></div>' : ''));
+}
+
 const BLADE_COLORS = {
   'ติดตั้งอยู่': 'bg-teal-50 text-teal-700', 'สำรอง': 'bg-slate-100 text-slate-600',
   'ส่งลับคม': 'bg-amber-100 text-amber-800', 'ใช้ไม่ได้': 'bg-red-100 text-red-700',
@@ -894,11 +1046,11 @@ function viewAssets() {
   $('view').innerHTML = `
     <div class="h-full overflow-y-auto p-4">
       <div class="flex gap-1 p-1 rounded-xl bg-slate-100 w-fit mb-3">
-        ${tab('blades', 'ใบมีด', '🔪')}${tab('tools', 'เครื่องมือช่าง', '🧰')}
+        ${tab('blades', 'ใบมีด', '🔪')}${tab('monitor', 'มอนิเตอร์', '📊')}${tab('lamps', 'หลอด UV', '💡')}${tab('tools', 'เครื่องมือช่าง', '🧰')}
       </div>
       <div id="asset-body"></div>
     </div>`;
-  if (S.assetTab === 'tools') loadTools(); else loadBlades();
+  if (S.assetTab === 'tools') loadTools(); else if (S.assetTab === 'lamps') loadLamps(); else loadBlades();
 }
 
 /* ---- ใบมีด ------------------------------------------------------------- */
@@ -907,7 +1059,11 @@ function loadBlades() {
   run(null, async () => {
     const r = await api('getBlades');
     S.blades = r.blades; S.bladeCounts = r.counts;
-    renderBlades();
+    if (S.assetTab === 'monitor') {
+      // มอนิเตอร์รวมหลอด UV ด้วย — โหลดไม่ได้ (เซิร์ฟเวอร์รุ่นเก่า/ยังไม่มีชีต) ต้องไม่ทำให้แถบใบมีดหายไปด้วย
+      try { const l = await api('getLamps'); S.lamps = l.lamps; S.lampCounts = l.counts; } catch (e) { S.lamps = S.lamps || []; }
+      renderBladeMonitor();
+    } else renderBlades();
   });
 }
 
@@ -926,9 +1082,15 @@ function renderBlades() {
   const counts = S.bladeCounts;
   const all = ['ทั้งหมด'].concat(Object.keys(BLADE_COLORS));
   const machines = bladeMachines();
+  const due = S.blades.filter(isBladeDue).length;
+  const q = (S.bladeQ || '').trim().toLowerCase();
+  // พิมพ์ค้นแล้ววาดใหม่ทั้งหน้า — จำไว้ว่ากำลังพิมพ์อยู่ เดี๋ยวคืนเคอร์เซอร์ให้
+  const typing = typeof document !== 'undefined' && document.activeElement && document.activeElement.id === 'bl-q';
   const list = S.blades.filter(b =>
-    (S.bladeFilter === 'ทั้งหมด' || b.status === S.bladeFilter) &&
-    (!S.bladeMachine || (b.machine || NO_MACHINE) === S.bladeMachine));
+    (S.bladeFilter === 'ทั้งหมด' ||
+     (S.bladeFilter === BLADE_DUE ? isBladeDue(b) : b.status === S.bladeFilter)) &&
+    (!S.bladeMachine || (b.machine || NO_MACHINE) === S.bladeMachine) &&
+    (!q || [b.id, b.spec, b.position].some(v => String(v || '').toLowerCase().includes(q))));
 
   const groups = {};
   list.forEach(b => { const k = b.machine || NO_MACHINE; (groups[k] = groups[k] || []).push(b); });
@@ -946,10 +1108,20 @@ function renderBlades() {
       ${can('LEAD') ? '<button onclick="editBlade()" class="btn btn-ink text-sm ml-auto">+ เพิ่มใบมีด</button>' : ''}
     </div>
 
+    <div class="flex flex-wrap gap-2 items-center mb-2">
+      <input id="bl-q" value="${esc(S.bladeQ || '')}" oninput="S.bladeQ=this.value;renderBlades()"
+             placeholder="ค้นรหัสใบมีด / ชื่อ-สเปค / ตำแหน่ง…" class="field w-80" autocomplete="off">
+      ${q ? `<span class="text-sm text-slate-500">เจอ <b>${list.length}</b> จาก ${S.blades.length} ใบ</span>
+        <button onclick="S.bladeQ='';renderBlades()" class="btn btn-ghost px-2 text-xs">ล้างคำค้น</button>` : ''}
+    </div>
+
     <div class="flex flex-wrap gap-2 items-center mb-3 pb-3 border-b border-slate-100">
       ${all.map(s => `<button onclick="S.bladeFilter='${s}';renderBlades()"
         class="chip ${S.bladeFilter === s ? 'bg-slate-800 text-white' : (BLADE_COLORS[s] || 'bg-slate-100 text-slate-600')}"
         style="height:30px">${esc(s)}${s === 'ทั้งหมด' ? ' ' + S.blades.length : ' ' + (counts[s] || 0)}</button>`).join('')}
+      ${due ? `<button onclick="S.bladeFilter='${BLADE_DUE}';renderBlades()"
+        class="chip ${S.bladeFilter === BLADE_DUE ? 'bg-slate-800 text-white' : 'bg-red-100 text-red-700'}"
+        style="height:30px">${BLADE_DUE} ${due}</button>` : ''}
     </div>
 
     ${names.length ? names.map(mc => {
@@ -966,6 +1138,7 @@ function renderBlades() {
         <div class="px-3 pb-3 space-y-2">${items.map(bladeCard).join('')}</div>
       </details>`;
     }).join('') : '<p class="text-slate-400">ไม่มีใบมีดตามที่เลือก</p>'}`;
+  if (typing) { const i = $('bl-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
 
 function bladeCard(b) {
@@ -978,12 +1151,13 @@ function bladeCard(b) {
     <div class="w-16 shrink-0 text-center">
       ${b.position
         ? `<div class="font-mono font-bold text-sm text-slate-800">${esc(b.position)}</div>
-           <div class="text-[10px] text-slate-400">ตำแหน่ง</div>`
+           <div class="text-xs text-slate-400">ตำแหน่ง</div>`
         : '<div class="text-slate-300 text-xl">—</div>'}
     </div>
     <div class="flex-1 min-w-[12rem]">
       <div class="font-mono text-sm break-all">${esc(b.id)}
         <span class="chip ${BLADE_COLORS[b.status] || 'bg-slate-100'} ml-1">${esc(b.status)}</span>
+        ${isBladeDue(b) ? `<span class="chip bg-red-100 text-red-700 ml-1">${BLADE_DUE}</span>` : ''}
       </div>
       <div class="text-xs text-slate-500">
         ${b.spec ? esc(b.spec) + ' · ' : ''}
@@ -992,9 +1166,11 @@ function bladeCard(b) {
           : 'อายุใช้งานรวม ' + b.days + ' วัน'}
         ${b.sharpen ? ' · ลับคมมาแล้ว ' + b.sharpen + ' ครั้ง' + (b.last ? ' (ล่าสุด ' + esc(b.last) + ')' : '') : ''}
       </div>
-      ${b.note ? `<div class="text-[11px] text-slate-400 mt-0.5 line-clamp-2">${esc(b.note)}</div>` : ''}
+      ${bladeHours(b)}
+      ${bladeMini(b)}
+      ${b.note ? `<div class="text-xs text-slate-400 mt-0.5 line-clamp-2">${esc(b.note)}</div>` : ''}
     </div>
-    <div class="flex flex-wrap gap-1 justify-end">
+    <div class="flex flex-wrap gap-2 justify-end">
       ${acts.map(k => `<button onclick="askBlade('${esc(b.id)}','${k}')"
           class="btn ${BLADE_ACTS[k].cls} px-3 text-xs">${BLADE_ACTS[k].label}</button>`).join('')}
       <button onclick="showBladeLog('${esc(b.id)}',this)" class="btn btn-ghost px-2 text-xs">ประวัติ</button>
@@ -1014,19 +1190,16 @@ function askBlade(id, action) {
        <datalist id="machines">
          ${S.machines.map(m => `<option value="${esc(m.code)}">${esc(m.name)}</option>`).join('')}
        </datalist>
-       <label class="block text-xs text-slate-500 mt-2">ตำแหน่งติดตั้ง *</label>
-       <input id="bl-pos" class="field" placeholder="เช่น LM1L(S2) / CM2R">
+       ${field('bl-pos', 'ตำแหน่งติดตั้ง *', '', 'placeholder="เช่น LM1L(S2) / CM2R"')}
        <p class="text-xs text-slate-400 mt-1">หนึ่งตำแหน่งมีใบมีดได้ใบเดียว ถ้ามีใบอื่นอยู่ระบบจะเตือนให้ถอดก่อน</p>`
       : ''}
      ${b.status === 'ติดตั้งอยู่' && action !== 'INSTALL'
        ? `<p class="mt-3 p-2 rounded-lg bg-slate-100 text-sm">นับอายุใช้งานให้อัตโนมัติจากวันติดตั้ง
             ${esc(b.install)} — ตอนนี้ <b>${b.runningDays} วัน</b> จะถูกบวกเข้าอายุรวม</p>` : ''}
      ${action === 'SEND' ? '<p class="text-xs text-slate-400 mt-2">นับเป็นการลับคมครั้งที่ ' + ((b.sharpen || 0) + 1) + '</p>' : ''}
-     <label class="block text-xs text-slate-500 mt-2">หมายเหตุ</label>
-     <input id="bl-note" class="field" placeholder="ไม่บังคับ">`,
-    `<button onclick="closeModal()" class="btn btn-soft">ยกเลิก</button>
-     <button onclick="doBlade(this,'${esc(id)}','${action}')" class="btn ${a.cls === 'btn-danger' ? 'btn-danger' : 'btn-primary'} ml-auto px-5">
-       ยืนยัน</button>`);
+     ${field('bl-note', 'หมายเหตุ', '', 'placeholder="ไม่บังคับ"')}`,
+    saveFoot(`doBlade(this,'${esc(id)}','${action}')`, 'ยืนยัน',
+             a.cls === 'btn-danger' ? 'btn-danger' : 'btn-primary'));
 }
 
 let BLADE_REF = newRef();
@@ -1068,15 +1241,11 @@ function editBlade(id) {
   const b = id ? S.blades.find(x => x.id === id) : { id: '', spec: '', note: '' };
   openModal(
     `<h2 class="text-lg font-bold">${id ? 'แก้ข้อมูลใบมีด' : 'เพิ่มใบมีดเข้าคลัง'}</h2>
-     <label class="block text-xs text-slate-500 mt-2">รหัสใบมีด</label>
-     <input id="bf-id" value="${esc(b.id)}" ${id ? 'readonly' : ''} class="field" placeholder="เช่น BLD-0001">
-     <label class="block text-xs text-slate-500 mt-2">สเปก / ขนาด</label>
-     <input id="bf-spec" value="${esc(b.spec)}" class="field">
-     <label class="block text-xs text-slate-500 mt-2">หมายเหตุ</label>
-     <input id="bf-note" value="${esc(b.note)}" class="field">
+     ${field('bf-id', 'รหัสใบมีด', b.id, `${id ? 'readonly' : ''} placeholder="เช่น BLD-0001"`)}
+     ${field('bf-spec', 'สเปก / ขนาด', b.spec)}
+     ${field('bf-note', 'หมายเหตุ', b.note)}
      ${id ? '' : '<p class="text-xs text-slate-400 mt-2">ใบใหม่เข้าเป็นของ "สำรอง" ก่อนเสมอ การติดตั้งเป็นอีกเหตุการณ์หนึ่ง</p>'}`,
-    `<button onclick="closeModal()" class="btn btn-soft">ยกเลิก</button>
-     <button onclick="doSaveBlade(this)" class="btn btn-ink ml-auto px-5">บันทึก</button>`);
+    saveFoot('doSaveBlade(this)'));
 }
 
 function doSaveBlade(btn) {
@@ -1090,6 +1259,266 @@ function doSaveBlade(btn) {
   });
 }
 
+/* ---- หลอด UV (เครื่อง UV 2) --------------------------------------------- *
+ *  ลงทะเบียนตอนซื้อ → ระบบออกรหัสแท็ก UV-L-ปีเดือนวัน(ที่ซื้อ)-ลำดับ → พิมพ์แท็กแปะหลอด → ติดตั้ง/ถอด/หมดอายุ
+ *  แถบอายุใช้งานใช้ชุดเดียวกับใบมีด (bladeScale/bladeBar) แต่หลอดสะสมอายุข้ามการติดตั้ง
+ * ------------------------------------------------------------------------ */
+
+const LAMP_COLORS = { 'ติดตั้งอยู่': 'bg-teal-50 text-teal-700', 'สำรอง': 'bg-slate-100 text-slate-600', 'หมดอายุ': 'bg-slate-100 text-slate-400' };
+const LAMP_ACTS = {
+  INSTALL: { label: '⬇ ติดตั้ง', from: ['สำรอง'], need: true, cls: 'btn-primary' },
+  REMOVE:  { label: '⬆ ถอดออก', from: ['ติดตั้งอยู่'], cls: 'btn-soft' },
+  RETIRE:  { label: '🗑 หมดอายุ', from: ['ติดตั้งอยู่', 'สำรอง'], cls: 'btn-danger' }
+};
+const LAMP_STATUS_ALL = ['ทั้งหมด', 'ติดตั้งอยู่', 'สำรอง', 'หมดอายุ'];
+const LAMP_DEFAULT_MACHINE = 'UV02';
+const LAMP_CODE_RE = /^UV-L-\d{6}-\d{2,}$/i;
+
+function loadLamps() {
+  run(null, async () => {
+    const r = await api('getLamps');
+    S.lamps = r.lamps; S.lampCounts = r.counts;
+    renderLamps();
+  });
+}
+
+/** วันที่ซื้อที่ฝังอยู่ในรหัส (UV-L-261126-01 → 2026-11-26) — พิมพ์แท็กได้แม้ยังไม่ได้โหลดทะเบียน */
+function lampBuyFromCode(code) {
+  const m = /^UV-L-(\d{2})(\d{2})(\d{2})-/i.exec(String(code || ''));
+  return m ? '20' + m[1] + '-' + m[2] + '-' + m[3] : '';
+}
+
+/** ใช้ไปแล้วเท่าไหร่ของหลอดที่ไม่ได้ติดตั้งอยู่ (สำรองที่เคยใช้/หมดอายุ) — ตัวที่ติดตั้งอยู่ server คำนวณมาให้แล้ว */
+function lampSpent(l) {
+  if (!l.days) return '';
+  const h = l.days * (Number(l.hoursPerDay) || 24);
+  return 'ใช้ไปแล้ว ' + l.days + ' วัน ≈ ' + Number(h).toLocaleString('en-US') + ' ชม.' +
+         (l.maxHours ? ' (' + Math.round(h / l.maxHours * 100) + '% ของอายุ)' : '');
+}
+
+/** รหัสที่จะถูกออกให้ — ต้องตรงกับ lampCode_ + เลขต่อจากที่เคยออกไว้ฝั่ง server (ใช้แสดงตัวอย่างก่อนกดบันทึกเท่านั้น) */
+function lampNextCodes(buy, qty, existing) {
+  const stem = 'UV-L-' + buy.slice(2, 4) + buy.slice(5, 7) + buy.slice(8, 10) + '-';
+  let max = 0;
+  existing.forEach(id => {
+    const m = id.indexOf(stem) === 0 ? /-(\d+)$/.exec(id) : null;
+    if (m && Number(m[1]) > max) max = Number(m[1]);
+  });
+  return Array.from({ length: qty }, (_, i) => stem + String(max + i + 1).padStart(2, '0'));
+}
+
+function renderLamps() {
+  const counts = S.lampCounts || {}, f = S.lampFilter || 'ทั้งหมด', q = (S.lampQ || '').trim().toLowerCase();
+  const typing = typeof document !== 'undefined' && document.activeElement && document.activeElement.id === 'lp-q';
+  const due = S.lamps.filter(isBladeDue).length;
+  const list = S.lamps.filter(l =>
+    (f === 'ทั้งหมด' || (f === BLADE_DUE ? isBladeDue(l) : l.status === f)) &&
+    (!q || [l.id, l.position, l.machine, l.note].some(v => String(v || '').toLowerCase().includes(q))));
+  const noLimit = S.lamps.length && !S.lamps.some(l => l.maxHours);
+
+  $('asset-body').innerHTML = `
+    <div class="flex flex-wrap gap-2 items-center mb-2">
+      <input id="lp-q" value="${esc(S.lampQ || '')}" oninput="S.lampQ=this.value;renderLamps()"
+             placeholder="ค้นรหัสหลอด / ตำแหน่ง…" class="field w-72" autocomplete="off">
+      ${q ? `<span class="text-sm text-slate-500">เจอ <b>${list.length}</b> จาก ${S.lamps.length} ดวง</span>
+        <button onclick="S.lampQ='';renderLamps()" class="btn btn-ghost px-2 text-xs">ล้างคำค้น</button>` : ''}
+      ${can('LEAD') ? '<button onclick="openRegisterLamps()" class="btn btn-ink text-sm ml-auto">+ ลงทะเบียนหลอดใหม่</button>' : ''}
+    </div>
+    <div class="flex flex-wrap gap-2 items-center mb-3 pb-3 border-b border-slate-100">
+      ${LAMP_STATUS_ALL.map(s => `<button onclick="S.lampFilter='${s}';renderLamps()"
+        class="chip ${f === s ? 'bg-slate-800 text-white' : (LAMP_COLORS[s] || 'bg-slate-100 text-slate-600')}"
+        style="height:30px">${esc(s)} ${s === 'ทั้งหมด' ? S.lamps.length : (counts[s] || 0)}</button>`).join('')}
+      ${due ? `<button onclick="S.lampFilter='${BLADE_DUE}';renderLamps()"
+        class="chip ${f === BLADE_DUE ? 'bg-slate-800 text-white' : 'bg-red-100 text-red-700'}"
+        style="height:30px">${BLADE_DUE} ${due}</button>` : ''}
+    </div>
+    ${noLimit ? '<p class="mb-3 p-2 rounded-lg bg-amber-50 text-amber-800 text-sm">ยังไม่ได้ตั้งอายุหลอด — ผู้ดูแลระบบตั้งค่า ‘หลอด UV อายุใช้งานรวมกี่ชั่วโมง’ ในหน้าตั้งค่าและผู้ใช้ เพื่อให้แถบอายุทำงาน</p>' : ''}
+    ${list.length ? '<div class="space-y-2">' + list.map(lampCard).join('') + '</div>'
+      : S.lamps.length ? '<p class="text-slate-400">ไม่มีหลอดตามที่เลือก</p>'
+      : `<div class="p-4 rounded-xl bg-slate-50 text-slate-500 text-sm">
+           <p class="font-medium text-slate-700">ยังไม่มีหลอด UV ในระบบ</p>
+           <p class="mt-1">${can('LEAD')
+             ? 'ซื้อหลอดเข้ามาแล้วกด “+ ลงทะเบียนหลอดใหม่” ระบบจะออกรหัสแท็ก <span class="font-mono">UV-L-ปีเดือนวัน-ลำดับ</span> ให้ แล้วพิมพ์ติดหลอดได้เลย'
+             : 'ให้หัวหน้าช่างลงทะเบียนหลอดที่ซื้อเข้ามาก่อน'}</p></div>`}`;
+  if (typing) { const i = $('lp-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+}
+
+function lampCard(l) {
+  const acts = Object.keys(LAMP_ACTS).filter(k => LAMP_ACTS[k].from.indexOf(l.status) >= 0);
+  const spent = l.status !== 'ติดตั้งอยู่' ? lampSpent(l) : '';
+  return `
+  <div class="rounded-xl border border-slate-200 p-3 flex flex-wrap items-center gap-3 hover:border-slate-300 transition">
+    <div class="w-16 shrink-0 text-center">
+      ${l.position
+        ? `<div class="font-mono font-bold text-sm text-slate-800">${esc(l.position)}</div>
+           <div class="text-xs text-slate-400">ตำแหน่ง</div>`
+        : '<div class="text-slate-300 text-xl">—</div>'}
+    </div>
+    <div class="flex-1 min-w-[12rem]">
+      <div class="font-mono text-sm break-all">${esc(l.id)}
+        <span class="chip ${LAMP_COLORS[l.status] || 'bg-slate-100'} ml-1">${esc(l.status)}</span>
+        ${isBladeDue(l) ? `<span class="chip bg-red-100 text-red-700 ml-1">${BLADE_DUE}</span>` : ''}
+      </div>
+      <div class="text-xs text-slate-500">
+        ซื้อ ${esc(dmy(l.buy))}${l.status === 'ติดตั้งอยู่' ? ' · ' + esc(l.machine) + ' · ติดตั้งล่าสุด ' + esc(l.install) : ''}
+      </div>
+      ${l.status === 'ติดตั้งอยู่' ? bladeHours(l) : ''}
+      ${spent ? '<div class="text-xs text-slate-500 mt-0.5">' + spent + '</div>' : ''}
+      ${bladeMini(l)}
+      ${l.note ? `<div class="text-xs text-slate-400 mt-0.5 line-clamp-2">${esc(l.note)}</div>` : ''}
+    </div>
+    <div class="flex flex-wrap gap-2 justify-end">
+      ${acts.map(k => `<button onclick="askLamp('${esc(l.id)}','${k}')"
+          class="btn ${LAMP_ACTS[k].cls} px-3 text-xs">${LAMP_ACTS[k].label}</button>`).join('')}
+      <button onclick="showLampLog('${esc(l.id)}',this)" class="btn btn-ghost px-2 text-xs">ประวัติ</button>
+      ${can('LEAD') ? `<button onclick="tagLamps(['${esc(l.id)}'])" class="btn btn-ghost px-2 text-xs">🏷 แท็ก</button>` : ''}
+    </div>
+  </div>`;
+}
+
+let LAMP_REF = newRef(), LAMP_ACT_REF = newRef();
+
+function openRegisterLamps() {
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  openModal(
+    `<h2 class="text-lg font-bold">ลงทะเบียนหลอด UV ใหม่</h2>
+     <label class="block text-xs text-slate-500 mt-3">วันที่ซื้อ *</label>
+     <input id="lr-buy" type="date" value="${today}" max="${today}" oninput="lampPreview()" class="field">
+     ${field('lr-qty', 'จำนวนหลอด (ดวง) *', '1', 'type="number" min="1" max="50" inputmode="numeric" oninput="lampPreview()"')}
+     ${field('lr-note', 'หมายเหตุ (ผู้ขาย / เลขที่ PO)', '', 'placeholder="ไม่บังคับ"')}
+     <div id="lr-preview" class="mt-3 p-2 rounded-lg bg-slate-100 text-sm font-mono break-all"></div>
+     <p class="text-xs text-slate-400 mt-2">รหัสแท็ก = UV-L-<b>ปีเดือนวัน</b>ที่ซื้อ-<b>ลำดับ</b> · ซื้อวันเดียวกันหลายล็อตเลขจะต่อกัน
+        · ไม่เกี่ยวกับรหัสอะไหล่ · ทุกดวงเข้าเป็น "สำรอง" ก่อน</p>`,
+    saveFoot('doRegisterLamps(this)', 'ลงทะเบียน'));
+  lampPreview();
+}
+
+function lampPreview() {
+  const box = $('lr-preview');
+  if (!box) return;
+  const buy = $('lr-buy').value, qty = Math.floor(Number($('lr-qty').value));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(buy) || !(qty >= 1 && qty <= 50)) { box.textContent = 'ใส่วันที่ซื้อ และจำนวน 1–50 ดวง'; return; }
+  const codes = lampNextCodes(buy, qty, S.lamps.map(l => l.id));
+  box.textContent = codes.length === 1 ? codes[0] : codes[0] + ' … ' + codes[codes.length - 1] + '  (' + qty + ' ดวง)';
+}
+
+function doRegisterLamps(btn) {
+  run(btn, async () => {
+    const r = await api('registerLamps', { buyDate: $('lr-buy').value, qty: Number($('lr-qty').value),
+                                           note: $('lr-note').value.trim(), ref: LAMP_REF });
+    LAMP_REF = newRef();
+    S.lamps = r.lamps; S.lampCounts = r.counts;
+    renderLamps();
+    openModal(
+      `<h2 class="text-lg font-bold">${r.duplicate ? 'รายการนี้ลงทะเบียนไปแล้ว' : 'ลงทะเบียนแล้ว'} ${r.created.length} ดวง</h2>
+       <div class="mt-3 p-2 rounded-lg bg-teal-50 text-teal-800 font-mono text-sm break-all">${r.created.map(esc).join('<br>')}</div>
+       <p class="text-xs text-slate-400 mt-2">ตอนนี้เป็น "สำรอง" ทุกดวง — พิมพ์แท็กแปะที่หลอด แล้วกด ⬇ ติดตั้ง ตอนเอาขึ้นเครื่อง</p>`,
+      `<button onclick="closeModal()" class="btn btn-soft">ปิด</button>
+       <button onclick="tagLamps([${r.created.map(c => "'" + esc(c) + "'").join(',')}])" class="btn btn-primary ml-auto">🏷 พิมพ์แท็ก ${r.created.length} ดวง</button>`);
+  });
+}
+
+function askLamp(id, action) {
+  const a = LAMP_ACTS[action], l = S.lamps.find(x => x.id === id) || {};
+  openModal(
+    `<h2 class="text-lg font-bold">${a.label.replace(/^[^ ]+ /, '')} · <span class="font-mono">${esc(id)}</span></h2>
+     ${a.need ? `
+       <label class="block text-xs text-slate-500 mt-3">เครื่อง *</label>
+       <input id="lm-machine" list="lm-machines" value="${LAMP_DEFAULT_MACHINE}" class="field" placeholder="เช่น UV02">
+       <datalist id="lm-machines">
+         ${S.machines.map(m => `<option value="${esc(m.code)}">${esc(m.name)}</option>`).join('')}
+       </datalist>
+       ${field('lm-pos', 'ตำแหน่งติดตั้ง *', '', 'placeholder="เช่น L1 / ซ้าย / ขวา"')}
+       <p class="text-xs text-slate-400 mt-1">หนึ่งตำแหน่งมีหลอดได้ดวงเดียว ถ้ามีดวงอื่นอยู่ระบบจะเตือนให้ถอดก่อน</p>` : ''}
+     ${l.status === 'ติดตั้งอยู่' && action !== 'INSTALL'
+       ? `<p class="mt-3 p-2 rounded-lg bg-slate-100 text-sm">นับอายุให้อัตโนมัติ — ติดตั้งล่าสุด ${esc(l.install)}
+            (<b>${l.runningDays} วัน</b>) จะถูกบวกเข้าอายุสะสม รวมเป็น <b>${l.days} วัน</b></p>` : ''}
+     ${action === 'RETIRE' ? '<p class="text-xs text-red-600 mt-2">หมดอายุ/เลิกใช้แล้วย้อนกลับไม่ได้</p>' : ''}
+     ${field('lm-note', 'หมายเหตุ', '', 'placeholder="ไม่บังคับ"')}`,
+    saveFoot(`doLamp(this,'${esc(id)}','${action}')`, 'ยืนยัน', a.cls === 'btn-danger' ? 'btn-danger' : 'btn-primary'));
+}
+
+function doLamp(btn, id, action) {
+  run(btn, async () => {
+    const r = await api('lampAction', id, action, {
+      machine: $('lm-machine') ? $('lm-machine').value.trim() : '',
+      position: $('lm-pos') ? $('lm-pos').value.trim() : '',
+      note: $('lm-note').value.trim(), ref: LAMP_ACT_REF
+    });
+    LAMP_ACT_REF = newRef();
+    closeModal();
+    if (S.assetTab === 'monitor') loadBlades(); else loadLamps();
+    toast(r.duplicate ? 'รายการนี้บันทึกไปแล้ว' : r.action + ' · ' + id + (r.days ? ' (ใช้งาน ' + r.days + ' วัน)' : ''), true);
+  });
+}
+
+function showLampLog(id, btn) {
+  run(btn, async () => {
+    const rows = await api('getLampLog', id, 60);
+    openModal(
+      `<h2 class="text-lg font-bold">ประวัติหลอด <span class="font-mono">${esc(id)}</span></h2>
+       ${rows.length ? `<table class="w-full text-xs mt-3">
+         <tr class="text-left text-slate-500"><th class="py-1">วันเวลา</th><th>เหตุการณ์</th>
+             <th>เครื่อง/ตำแหน่ง</th><th class="text-right">วัน</th><th>โดย</th></tr>
+         ${rows.map(r => `<tr class="border-t">
+           <td class="py-1 whitespace-nowrap">${esc(r.ts)}</td><td>${esc(r.action)}</td>
+           <td>${esc(r.machine)}${r.position ? ' / ' + esc(r.position) : ''}</td>
+           <td class="text-right num">${r.days || ''}</td>
+           <td class="text-slate-400">${esc(String(r.user).split('@')[0])}</td>
+         </tr>${r.note ? `<tr><td colspan="5" class="text-slate-400 pb-1">↳ ${esc(r.note)}</td></tr>` : ''}`).join('')}
+       </table>` : '<p class="text-sm text-slate-400 mt-3">ยังไม่มีประวัติ</p>'}`);
+  });
+}
+
+/** การ์ดหลอดดวงเดียว — ปลายทางของการสแกนแท็ก */
+function lampModal(id) {
+  const l = S.lamps.find(x => x.id === id);
+  if (!l) return;
+  const row = (k, v) => v ? `<div class="flex gap-2"><span class="text-slate-400 w-28 shrink-0">${k}</span><span class="min-w-0 break-words">${v}</span></div>` : '';
+  const acts = Object.keys(LAMP_ACTS).filter(k => LAMP_ACTS[k].from.indexOf(l.status) >= 0);
+  const sc = bladeScale(l);
+  openModal(
+    `<div class="flex items-start gap-2">
+       <h2 class="text-lg font-bold flex-1">💡 หลอด UV</h2>
+       <span class="chip ${LAMP_COLORS[l.status] || 'bg-slate-100'}">${esc(l.status)}</span>
+     </div>
+     <p class="text-sm text-slate-500 font-mono">${esc(l.id)}</p>
+     <div class="mt-3 space-y-1 text-sm">
+       ${row('ซื้อเมื่อ', esc(dmy(l.buy)))}
+       ${row('ติดตั้งที่', l.status === 'ติดตั้งอยู่' ? esc([l.machine, l.position].filter(Boolean).join(' / ')) + ' · ตั้งแต่ ' + esc(l.install) : '')}
+       ${row('ใช้สะสม', l.days ? l.days + ' วัน' : '')}
+       ${row('หมายเหตุ', esc(l.note))}
+     </div>
+     ${sc ? `<div class="mt-3">${bladeBar(l, true)}
+        <div class="text-xs mt-1 ${sc.tone === 'red' ? 'text-red-700 font-semibold' : sc.tone === 'amber' ? 'text-amber-700 font-semibold' : 'text-slate-600'}">
+          ${bladeLeftText(sc)} · ครบ ${sc.due} · ${sc.pct}%</div></div>` : (l.status !== 'ติดตั้งอยู่' && lampSpent(l) ? '<p class="text-xs text-slate-500 mt-3">' + lampSpent(l) + '</p>' : '')}
+     <h3 class="text-xs font-semibold text-slate-500 mt-4 mb-1">ประวัติล่าสุด</h3>
+     <div id="lm-log" class="text-sm text-slate-400">กำลังโหลด…</div>`,
+    `<button onclick="closeModal()" class="btn btn-soft">ปิด</button>
+     <div class="ml-auto flex flex-wrap gap-2 justify-end">
+       ${can('LEAD') ? `<button onclick="tagLamps(['${esc(l.id)}'])" class="btn btn-soft">🏷 พิมพ์แท็ก</button>` : ''}
+       ${acts.map(k => `<button onclick="askLamp('${esc(l.id)}','${k}')" class="btn ${LAMP_ACTS[k].cls} px-4">${LAMP_ACTS[k].label}</button>`).join('')}
+     </div>`);
+  api('getLampLog', id, 8).then(log => {
+    const box = $('lm-log');
+    if (!box) return;                                           // ปิดการ์ดไปก่อนโหลดเสร็จ
+    box.className = 'text-sm space-y-1';
+    box.innerHTML = log.length ? log.map(x => `
+      <div class="flex gap-2"><span class="text-xs text-slate-400 w-32 shrink-0">${esc(x.ts)}</span>
+        <span><b>${esc(x.action)}</b>${x.machine ? ' · ' + esc(x.machine) + (x.position ? ' / ' + esc(x.position) : '') : ''}${
+          x.days ? ' · ' + x.days + ' วัน' : ''}${x.note ? ' · ' + esc(x.note) : ''}</span></div>`).join('')
+      : '<span class="text-slate-400">ยังไม่มีประวัติ</span>';
+  }).catch(() => { const b = $('lm-log'); if (b) b.textContent = 'โหลดประวัติไม่ได้'; });
+}
+
+/** สแกนแท็กหลอด (UV-L-261126-01) → เปิดการ์ด — ดึงข้อมูลใหม่ทุกครั้ง เพราะสถานะเปลี่ยนตลอด */
+async function openLampByScan(code) {
+  try { const r = await api('getLamps'); S.lamps = r.lamps; S.lampCounts = r.counts; } catch (e) { return toast(e.message); }
+  const l = S.lamps.find(x => x.id.toLowerCase() === String(code).toLowerCase());
+  if (!l) return toast('ไม่พบหลอด ' + code + ' — ยังไม่ได้ลงทะเบียน?');
+  lampModal(l.id);
+}
+
 /* ---- เครื่องมือช่าง ----------------------------------------------------- */
 
 const TOOL_COLORS = {
@@ -1097,28 +1526,60 @@ const TOOL_COLORS = {
   'ส่งซ่อม': 'bg-amber-100 text-amber-800', 'สูญหาย': 'bg-red-100 text-red-700',
   'ปลดระวาง': 'bg-slate-100 text-slate-400'
 };
+const TOOL_GAUGE = 'เครื่องมือวัด';
+
+/* สถานะสอบเทียบ — server คำนวณให้ (calState) หน้าจอแค่ใส่สี */
+const CAL_CHIP = {
+  ok:      ['bg-teal-50 text-teal-700', 'สอบเทียบถึง'],
+  soon:    ['bg-amber-100 text-amber-800', 'ใกล้ครบ'],
+  overdue: ['bg-red-100 text-red-700', 'เลยกำหนด'],
+  unset:   ['bg-red-100 text-red-700', 'ไม่มีข้อมูลสอบเทียบ']
+};
+const toolDue = t => t.calState === 'soon' || t.calState === 'overdue' || t.calState === 'unset';
+const TOOL_FILTERS = [['all', 'ทั้งหมด'], ['gauge', 'เครื่องมือวัด'], ['due', 'ครบ/ใกล้ครบสอบเทียบ'], ['out', 'ถูกยืมอยู่']];
+const toolPass = (t, f) => f === 'gauge' ? t.kind === TOOL_GAUGE : f === 'due' ? toolDue(t) : f === 'out' ? !!t.borrower : true;
+
+function calChip(t) {
+  const c = CAL_CHIP[t.calState];
+  return c ? `<span class="chip ${c[0]}">${c[1]}${t.calDue ? ' ' + esc(t.calDue) : ''}</span>` : '';
+}
+const borrowChip = t => t.borrower ? `<span class="chip bg-sky-50 text-sky-700">ยืมอยู่ · ${esc(t.borrower)}</span>` : '';
 
 function loadTools() {
   run(null, async () => { S.tools = await api('getTools'); renderTools(); });
 }
 
+/** ปุ่มยืม/คืนของชิ้นนั้น — ยืมได้เฉพาะของที่ใช้งานได้ ส่วนเงื่อนไขสอบเทียบ server เป็นคนตัดสิน */
+function toolBorrowBtn(t, cls) {
+  if (t.borrower) return `<button onclick="toolDo(this,'${esc(t.id)}','RETURN')" class="btn ${cls}">↩ คืน</button>`;
+  return t.status === 'ใช้งาน' ? `<button onclick="toolDo(this,'${esc(t.id)}','CHECKOUT')" class="btn ${cls}">ยืม</button>` : '';
+}
+
 function renderTools() {
-  const q = S.toolQ.toLowerCase();
-  const list = S.tools.filter(t => !q || t.name.toLowerCase().includes(q) ||
-    t.holder.toLowerCase().includes(q) || t.team.toLowerCase().includes(q) || t.id.toLowerCase().includes(q));
+  const q = S.toolQ.toLowerCase(), f = S.toolFilter || 'all';
+  const list = S.tools.filter(t => toolPass(t, f) && (!q || t.name.toLowerCase().includes(q) ||
+    t.holder.toLowerCase().includes(q) || t.team.toLowerCase().includes(q) || t.id.toLowerCase().includes(q) ||
+    t.serial.toLowerCase().includes(q) || t.borrower.toLowerCase().includes(q)));
   const NO_TEAM = '— ไม่ระบุทีม —';
   const teams = Array.from(new Set(list.map(t => t.team || NO_TEAM)));
   const bad = S.tools.filter(t => t.status === 'สูญหาย' || t.status === 'ชำรุด').length;
-  // ค้นอยู่ = กางให้เลย · ดูเฉยๆ = กางทีมแรกทีมเดียว พอให้เห็นว่าข้างในมีอะไร
-  const openIf = i => (q || i === 0) ? 'open' : '';
+  // ค้นอยู่หรือกรองอยู่ = กางให้เลย · ดูเฉยๆ = กางทีมแรกทีมเดียว พอให้เห็นว่าข้างในมีอะไร
+  const openIf = i => (q || f !== 'all' || i === 0) ? 'open' : '';
+  const cnt = k => S.tools.filter(t => toolPass(t, k)).length;
 
   $('asset-body').innerHTML = `
-    <div class="flex flex-wrap gap-2 items-center mb-3">
+    <div class="flex flex-wrap gap-2 items-center mb-2">
       <input value="${esc(S.toolQ)}" oninput="S.toolQ=this.value;renderTools()"
-             placeholder="ค้นชื่อ / ผู้รับผิดชอบ / ทีม…" class="field w-72">
-      <span class="text-sm text-slate-500">${S.tools.length} รายการ · ${teams.length} ทีม
+             placeholder="ค้นชื่อ / รหัส / ซีเรียล / ผู้ยืม…" class="field w-72">
+      <span class="text-sm text-slate-500">${list.length} รายการ · ${teams.length} ทีม
         ${bad ? '· <b class="text-red-600">ชำรุด/สูญหาย ' + bad + '</b>' : ''}</span>
       ${can('LEAD') ? '<button onclick="editTool()" class="btn btn-ink text-sm ml-auto">+ เพิ่มเครื่องมือ</button>' : ''}
+    </div>
+    <div class="flex flex-wrap gap-1.5 mb-3">
+      ${TOOL_FILTERS.map(([k, label]) => `
+        <button onclick="S.toolFilter='${k}';renderTools()"
+          class="chip ${f === k ? 'bg-slate-800 text-white' : (k === 'due' && cnt(k) ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600')}"
+          style="height:30px;padding:0 .75rem">${label} ${cnt(k)}</button>`).join('')}
     </div>
 
     ${teams.map((team, i) => {
@@ -1138,67 +1599,174 @@ function renderTools() {
           <table class="w-full text-sm">
             <tr class="text-left text-slate-500 border-b">
                 <th class="py-1.5">รหัส</th><th>รายการ</th>
-                <th class="text-right">จำนวน</th><th>ผู้รับผิดชอบ</th><th>รับมอบ</th>
-                ${S.costHidden ? '' : '<th class="text-right">ราคา</th>'}<th>สถานะ</th>${can('LEAD') ? '<th></th>' : ''}</tr>
+                <th class="text-right">จำนวน</th><th>ผู้รับผิดชอบ</th><th>สอบเทียบ / ผู้ยืม</th>
+                ${S.costHidden ? '' : '<th class="text-right">ราคา</th>'}<th>สถานะ</th><th></th></tr>
             ${items.map(t => `<tr class="border-t hover:bg-slate-50">
               <td class="py-1.5 font-mono text-xs text-slate-400">${esc(t.id)}</td>
-              <td class="font-medium">${esc(t.name)}${t.note ? `<div class="text-xs text-slate-400 font-normal">${esc(t.note)}</div>` : ''}</td>
+              <td class="font-medium">${esc(t.name)}${t.kind === TOOL_GAUGE ? ' <span class="chip bg-indigo-50 text-indigo-700">วัด</span>' : ''}${
+                t.spec || t.note ? `<div class="text-xs text-slate-400 font-normal">${esc([t.spec, t.note].filter(Boolean).join(' · '))}</div>` : ''}</td>
               <td class="text-right num whitespace-nowrap">${t.qty} ${esc(t.unit)}</td>
               <td class="whitespace-nowrap">${esc(t.holder) || '<span class="text-slate-300">—</span>'}</td>
-              <td class="text-xs text-slate-500 whitespace-nowrap">${esc(t.date) || '—'}</td>
+              <td class="whitespace-nowrap space-x-1">${calChip(t)}${borrowChip(t)}${t.calState === 'na' && !t.borrower ? '<span class="text-slate-300">—</span>' : ''}</td>
               ${S.costHidden ? '' : `<td class="text-right num">${t.price ? money(t.price) : ''}</td>`}
               <td><span class="chip ${TOOL_COLORS[t.status] || 'bg-slate-100 text-slate-600'}">${esc(t.status)}</span></td>
-              ${can('LEAD') ? `<td class="text-right"><button onclick="editTool('${esc(t.id)}')"
-                class="btn btn-ghost px-2 text-xs">แก้</button></td>` : ''}
+              <td class="text-right whitespace-nowrap">${toolBorrowBtn(t, 'btn-soft px-2 text-xs')}
+                <button onclick="toolCard('${esc(t.id)}')" class="btn btn-ghost px-2 text-xs">รายละเอียด</button></td>
             </tr>`).join('')}
           </table>
         </div>
       </details>`;
-    }).join('') || '<p class="text-slate-400">ยังไม่มีเครื่องมือในทะเบียน</p>'}`;
+    }).join('') || '<p class="text-slate-400">ไม่มีเครื่องมือตามเงื่อนไขนี้</p>'}`;
+}
+
+/** ยืม / คืน — กดจากแถวหรือจากการ์ด (การ์ดเปิดอยู่ก็วาดใหม่ให้เห็นผล) */
+function toolDo(btn, id, action) {
+  run(btn, async () => {
+    S.tools = await api('toolAction', id, action, {});
+    renderTools();
+    if ($('tc-body')) toolCard(id);
+    toast(action === 'CHECKOUT' ? 'บันทึกการยืมแล้ว' : 'บันทึกการคืนแล้ว', true);
+  });
+}
+
+/** การ์ดเครื่องมือหนึ่งชิ้น — ปลายทางของการสแกนแท็ก */
+function toolCard(id) {
+  const t = S.tools.find(x => x.id === id);
+  if (!t) return;
+  const row = (k, v) => v ? `<div class="flex gap-2"><span class="text-slate-400 w-28 shrink-0">${k}</span><span class="min-w-0 break-words">${v}</span></div>` : '';
+  const gauge = t.kind === TOOL_GAUGE;
+  const blocked = gauge && (t.calState === 'overdue' || t.calState === 'unset') && !t.borrower;
+  openModal(
+    `<div id="tc-body">
+       <div class="flex items-start gap-2">
+         <h2 class="text-lg font-bold flex-1">${esc(t.name)}</h2>
+         <span class="chip ${TOOL_COLORS[t.status] || 'bg-slate-100 text-slate-600'}">${esc(t.status)}</span>
+       </div>
+       <p class="text-xs text-slate-400 font-mono">${esc(t.id)}</p>
+       ${blocked ? `<div class="mt-2 p-2 rounded-lg bg-red-50 text-red-700 text-sm">⚠ ${
+         t.calState === 'overdue' ? 'เลยกำหนดสอบเทียบ — ยืมไม่ได้จนกว่าหัวหน้าช่างจะสอบเทียบ' : 'ยังไม่มีข้อมูลสอบเทียบ — ยืมไม่ได้จนกว่าจะบันทึก'}</div>` : ''}
+       <div class="mt-3 space-y-1 text-sm">
+         ${row('ผู้ยืมอยู่', t.borrower ? esc(t.borrower) + ' · ตั้งแต่ ' + esc(t.borrowedAt) : '')}
+         ${row('ทีม / ผู้รับผิดชอบ', esc([t.team, t.holder].filter(Boolean).join(' · ')))}
+         ${row('ประเภท', esc(t.kind))}
+         ${row('ช่วงวัด / ความละเอียด', esc(t.spec))}
+         ${row('ซีเรียล', esc(t.serial))}
+         ${gauge ? row('สอบเทียบล่าสุด', esc(t.calLast) || '—') : ''}
+         ${gauge ? row('รอบสอบเทียบ', t.calDays ? t.calDays + ' วัน' : '—') : ''}
+         ${gauge ? row('ครบกำหนด', calChip(t) || '—') : ''}
+         ${gauge ? row('ใบรับรอง', esc(t.calCert)) : ''}
+         ${row('หมายเหตุ', esc(t.note))}
+       </div>
+       <h3 class="text-xs font-semibold text-slate-500 mt-4 mb-1">ประวัติล่าสุด</h3>
+       <div id="tc-log" class="text-sm text-slate-400">กำลังโหลด…</div>
+     </div>`,
+    `<button onclick="closeModal()" class="btn btn-soft">ปิด</button>
+     <div class="ml-auto flex flex-wrap gap-2 justify-end">
+       ${can('LEAD') ? `<button onclick="tagTool('${esc(t.id)}')" class="btn btn-soft">🏷 พิมพ์แท็ก</button>
+         ${gauge ? `<button onclick="openCalibrate('${esc(t.id)}')" class="btn btn-soft">สอบเทียบ</button>` : ''}
+         <button onclick="editTool('${esc(t.id)}')" class="btn btn-soft">แก้</button>` : ''}
+       ${toolBorrowBtn(t, 'btn-primary px-5')}
+     </div>`);
+
+  api('getToolLog', id, 12).then(log => {
+    const box = $('tc-log');
+    if (!box) return;                                          // ปิดการ์ดไปก่อนโหลดเสร็จ
+    box.className = 'text-sm space-y-1';
+    box.innerHTML = log.length ? log.map(l => `
+      <div class="flex gap-2"><span class="text-xs text-slate-400 w-32 shrink-0">${esc(l.ts)}</span>
+        <span><b>${esc(l.action)}</b>${l.who ? ' · ' + esc(l.who) : ''}${l.result ? ' · ' + esc(l.result) : ''}${
+          l.cert ? ' · ใบรับรอง ' + esc(l.cert) : ''}${l.due ? ' · ครบ ' + esc(l.due) : ''}${
+          l.note ? ' · ' + esc(l.note) : ''}<span class="text-xs text-slate-400"> (${esc(l.user)})</span></span></div>`).join('')
+      : '<span class="text-slate-400">ยังไม่มีประวัติ</span>';
+  }).catch(() => { const b = $('tc-log'); if (b) b.textContent = 'โหลดประวัติไม่ได้'; });
+}
+
+/** สแกนแท็กเครื่องมือ (TL0001) → เปิดการ์ด — ดึงข้อมูลใหม่ทุกครั้ง เพราะผู้ยืมเปลี่ยนตลอด */
+async function openToolByScan(code) {
+  try { S.tools = await api('getTools'); } catch (e) { return toast(e.message); }
+  const t = S.tools.find(x => x.id.toLowerCase() === String(code).toLowerCase());
+  if (!t) return toast('ไม่พบเครื่องมือ ' + code);
+  toolCard(t.id);
+}
+
+function openCalibrate(id) {
+  const t = S.tools.find(x => x.id === id);
+  openModal(
+    `<h2 class="text-lg font-bold">บันทึกผลสอบเทียบ</h2>
+     <p class="text-sm text-slate-500">${esc(t.name)} <span class="font-mono text-xs text-slate-400">${esc(t.id)}</span></p>
+     ${field('cb-date', 'วันที่สอบเทียบ', todayStr(), 'type="date" max="' + todayStr() + '"')}
+     <label class="block text-xs text-slate-500 mt-2">ผล</label>
+     <select id="cb-result" class="field">
+       ${['ผ่าน', 'ปรับแก้แล้วผ่าน', 'ไม่ผ่าน'].map(r => `<option>${r}</option>`).join('')}
+     </select>
+     <p class="text-xs text-slate-400 mt-1">ไม่ผ่าน = เครื่องมือถูกตั้งเป็น "ชำรุด" ยืมไม่ได้จนกว่าจะซ่อมแล้วสอบเทียบใหม่</p>
+     ${field('cb-days', 'รอบสอบเทียบถัดไป (วัน)', t.calDays || 365, 'type="number" min="1"')}
+     ${field('cb-cert', 'เลขใบรับรอง / ผู้ให้บริการ', '')}
+     ${field('cb-note', 'หมายเหตุ (ค่าที่ได้ ความคลาดเคลื่อน)', '')}`,
+    saveFoot(`doCalibrate(this,'${esc(id)}')`, 'บันทึกสอบเทียบ'));
+}
+
+function doCalibrate(btn, id) {
+  run(btn, async () => {
+    const v = k => $('cb-' + k).value;
+    S.tools = await api('toolAction', id, 'CALIBRATE',
+      { date: v('date'), result: v('result'), days: v('days'), cert: v('cert'), note: v('note') });
+    closeModal();
+    renderTools();
+    if (v('result') === 'ไม่ผ่าน') toast('บันทึกแล้ว — ไม่ผ่าน เครื่องมือถูกตั้งเป็นชำรุด');
+    else toast('บันทึกผลสอบเทียบแล้ว', true);
+  });
 }
 
 function editTool(id) {
   const t = id ? S.tools.find(x => x.id === id)
               : { id: '', name: '', qty: 1, unit: 'ชิ้น', team: '', holder: '', date: todayStr(),
-                  price: 0, status: 'ใช้งาน', note: '' };
+                  price: 0, status: 'ใช้งาน', note: '', kind: 'ทั่วไป', spec: '', serial: '',
+                  calLast: '', calDays: 365, calCert: '' };
   const teams = Array.from(new Set(S.tools.map(x => x.team).filter(Boolean)));
   openModal(
     `<h2 class="text-lg font-bold">${id ? 'แก้ข้อมูลเครื่องมือ' : 'เพิ่มเครื่องมือ'}</h2>
      ${id ? `<p class="text-xs text-slate-400 mt-1">รหัส <span class="font-mono">${esc(t.id)}</span></p>` : ''}
-     <label class="block text-xs text-slate-500 mt-2">รายการเครื่องมือ</label>
-     <input id="tf-name" value="${esc(t.name)}" class="field">
+     ${field('tf-name', 'รายการเครื่องมือ', t.name)}
      <div class="grid grid-cols-2 gap-2">
-       <div><label class="block text-xs text-slate-500 mt-2">จำนวน</label>
-         <input id="tf-qty" type="number" min="0" value="${t.qty}" class="field"></div>
-       <div><label class="block text-xs text-slate-500 mt-2">หน่วย</label>
-         <input id="tf-unit" value="${esc(t.unit)}" class="field"></div>
-       <div><label class="block text-xs text-slate-500 mt-2">ทีม</label>
-         <input id="tf-team" list="teams" value="${esc(t.team)}" class="field" placeholder="เช่น ช่าง Ext">
+       <div>${field('tf-qty', 'จำนวน', t.qty, 'type="number" min="0"')}</div>
+       <div>${field('tf-unit', 'หน่วย', t.unit)}</div>
+       <div>${field('tf-team', 'ทีม', t.team, 'list="teams" placeholder="เช่น ช่าง Ext"')}
          <datalist id="teams">${teams.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
-       <div><label class="block text-xs text-slate-500 mt-2">ผู้รับผิดชอบ</label>
-         <input id="tf-holder" value="${esc(t.holder)}" class="field"></div>
-       <div><label class="block text-xs text-slate-500 mt-2">วันที่รับมอบ</label>
-         <input id="tf-date" type="date" value="${esc(t.date)}" class="field"></div>
-       <div><label class="block text-xs text-slate-500 mt-2">ราคา</label>
-         <input id="tf-price" type="number" min="0" step="0.01" value="${t.price}" class="field"></div>
+       <div>${field('tf-holder', 'ผู้รับผิดชอบ', t.holder)}</div>
+       <div>${field('tf-date', 'วันที่รับมอบ', t.date, 'type="date"')}</div>
+       <div>${field('tf-price', 'ราคา', t.price, 'type="number" min="0" step="0.01"')}</div>
      </div>
      <label class="block text-xs text-slate-500 mt-2">สถานะ</label>
      <select id="tf-status" class="field">
        ${['ใช้งาน', 'ชำรุด', 'ส่งซ่อม', 'สูญหาย', 'ปลดระวาง'].map(s =>
          `<option ${s === t.status ? 'selected' : ''}>${s}</option>`).join('')}
      </select>
-     <label class="block text-xs text-slate-500 mt-2">หมายเหตุ</label>
-     <input id="tf-note" value="${esc(t.note)}" class="field">`,
-    `<button onclick="closeModal()" class="btn btn-soft">ยกเลิก</button>
-     <button onclick="doSaveTool(this,'${esc(id || '')}')" class="btn btn-ink ml-auto px-5">บันทึก</button>`);
+     <label class="block text-xs text-slate-500 mt-2">ประเภท</label>
+     <select id="tf-kind" class="field"
+       onchange="$('tf-gauge').classList.toggle('hidden', this.value !== '${TOOL_GAUGE}')">
+       ${['ทั่วไป', TOOL_GAUGE].map(k => `<option ${k === t.kind ? 'selected' : ''}>${k}</option>`).join('')}
+     </select>
+     <div id="tf-gauge" class="${t.kind === TOOL_GAUGE ? '' : 'hidden'} rounded-xl bg-slate-50 p-3 mt-2">
+       <p class="text-xs text-slate-500">เครื่องมือวัด — ถ้าเลยกำหนดสอบเทียบจะยืมไม่ได้</p>
+       ${field('tf-spec', 'ช่วงวัด / ความละเอียด', t.spec, 'placeholder="เช่น 0-150 มม. / 0.02"')}
+       ${field('tf-serial', 'ซีเรียล / เลขตัวเครื่อง', t.serial)}
+       ${field('tf-calDays', 'รอบสอบเทียบ (วัน)', t.calDays || '', 'type="number" min="0" placeholder="เช่น 365"')}
+       ${id ? `<p class="text-xs text-slate-400 mt-2">วันสอบเทียบล่าสุด ${esc(t.calLast) || '—'} · บันทึกผลใหม่ใช้ปุ่ม "สอบเทียบ" ในการ์ดเครื่องมือ</p>`
+            : `${field('tf-calLast', 'วันสอบเทียบล่าสุด (ถ้ามีใบรับรองเดิม)', t.calLast, 'type="date"')}
+               ${field('tf-calCert', 'เลขใบรับรอง', t.calCert)}`}
+     </div>
+     ${field('tf-note', 'หมายเหตุ', t.note)}`,
+    saveFoot(`doSaveTool(this,'${esc(id || '')}')`));
 }
 
 function doSaveTool(btn, id) {
   run(btn, async () => {
-    const v = k => $('tf-' + k).value;
+    const v = k => $('tf-' + k) ? $('tf-' + k).value : '';
     S.tools = await api('saveTool', { id: id, name: v('name'), qty: v('qty'), unit: v('unit'),
       team: v('team'), holder: v('holder'), date: v('date'), price: v('price'),
-      status: v('status'), note: v('note') });
+      status: v('status'), note: v('note'), kind: v('kind'), spec: v('spec'), serial: v('serial'),
+      calDays: v('calDays'), calLast: v('calLast'), calCert: v('calCert') });
     closeModal();
     renderTools();
     toast('บันทึกเครื่องมือแล้ว', true);
@@ -1322,8 +1890,7 @@ function askTrim(sheet, rows) {
        ยอดคงเหลือไม่เปลี่ยน — ยอดมาจาก batch ไม่ได้มาจากชีตนี้
        แต่<b>บัตรสต๊อกจะย้อนได้ไม่เกินช่วงที่เก็บไว้</b>
      </p>`,
-    `<button onclick="closeModal()" class="btn btn-soft">ยกเลิก</button>
-     <button onclick="doTrim('${esc(sheet)}',this)" class="btn btn-danger ml-auto px-5">สำรองแล้วตัด</button>`);
+    saveFoot(`doTrim('${esc(sheet)}',this)`, 'สำรองแล้วตัด', 'btn-danger'));
 }
 
 function doTrim(sheet, btn) {
@@ -1365,7 +1932,7 @@ function renderHealth() {
           ${x.go ? `<button onclick="${x.go}" class="btn btn-ghost px-2 text-xs">ไปดู →</button>` : ''}
         </div>`).join('')}
       </div>
-      <p class="text-xs text-slate-400 mt-2">รายการนี้ยังถูกส่งเป็นอีเมลทุกเช้า 08:00 ให้หัวหน้าช่างและวิศวกรด้วย</p>
+      <p class="text-xs text-slate-400 mt-2">ถ้าผู้ดูแลตั้งอีเมลเตือน 08:00 ไว้ ระบบจะส่งสรุปเรื่องค้าง (ถึงจุดสั่งซื้อ รหัสซ้ำ ใกล้หมดอายุ พื้นที่เกือบเต็ม) ให้หัวหน้าช่างและวิศวกร เฉพาะวันที่มีเรื่องค้าง</p>
     </section>` : `
     <section class="card p-4 mb-4">
       <h3 class="font-bold text-sm">สุขภาพระบบ</h3>
@@ -1388,10 +1955,10 @@ function loadReport(btn) {
 
 function renderReport() {
   const r = S.report;
-  const tile = (label, value, sub) => `
+  const tile = (label, value, sub, raw) => `
     <div class="card p-3">
       <div class="text-xs text-slate-500">${label}</div>
-      <div class="num num-lg mt-1">${value}</div>
+      <div class="num num-lg mt-1"${raw === undefined ? '' : ` data-count="${Number(raw) || 0}" data-key="${label}"`}>${value}</div>
       ${sub ? `<div class="text-xs text-slate-400">${sub}</div>` : ''}
     </div>`;
 
@@ -1409,11 +1976,11 @@ function renderReport() {
 
   $('report').innerHTML = `
     <div class="grid gap-3 mb-4" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-      ${tile('เบิกออก', money(r.issue.value), r.issue.lines + ' บรรทัด')}
-      ${tile('คืนเข้า', money(r.ret.value), r.ret.lines + ' บรรทัด')}
-      ${tile('รับเข้า', money(r.recv.value), r.recv.lines + ' บรรทัด')}
-      ${tile('ตัดจำหน่าย', money(r.scrap.value), r.scrap.lines + ' บรรทัด')}
-      ${tile('มูลค่าสต๊อกวันนี้', money(r.stockValue), 'ปรับจากการนับ ' + money(r.adjustValue))}
+      ${tile('เบิกออก', money(r.issue.value), r.issue.lines + ' บรรทัด', r.issue.value)}
+      ${tile('คืนเข้า', money(r.ret.value), r.ret.lines + ' บรรทัด', r.ret.value)}
+      ${tile('รับเข้า', money(r.recv.value), r.recv.lines + ' บรรทัด', r.recv.value)}
+      ${tile('ตัดจำหน่าย', money(r.scrap.value), r.scrap.lines + ' บรรทัด', r.scrap.value)}
+      ${tile('มูลค่าสต๊อกวันนี้', money(r.stockValue), 'ปรับจากการนับ ' + money(r.adjustValue), r.stockValue)}
     </div>
 
     ${r.series.length ? `<section class="card p-4 mb-4">
@@ -1448,6 +2015,7 @@ function renderReport() {
         { h: 'มูลค่าจม', r: 1, f: x => money(x.value) },
         { h: 'เบิกครั้งสุดท้าย', r: 1, f: x => esc(x.lastIssue) || 'ไม่เคย' }])}
     </div>`;
+  fxCount('#report [data-count]');
 }
 
 /* ---- คืนอะไหล่: ย้อนใบเบิก กลับเข้า batch เดิม ---------------------------- */
@@ -1469,7 +2037,7 @@ function openReturn() {
             class="w-full text-left rounded-lg bg-slate-100 hover:bg-slate-200 p-2 text-sm">
             <b class="font-mono">${esc(i.issueId)}</b>
             <span class="text-xs text-slate-500">· ${esc(i.ts)} · ${esc(i.machine)} · ${esc(i.requester)}
-              · ${i.lines} รายการ${i.returned ? ' · คืนแล้ว ' + i.returned : ''}</span>
+              · ${i.lines} รายการ${i.returned ? ' · คืนแล้ว ' + i.returned : ''}${i.photo === 'OK' ? ' · 📷' : i.photo === 'SKIPPED' ? ' · ⚠ ไม่มีรูป' : ''}</span>
           </button>`).join('') || '<p class="text-sm text-slate-400">ยังไม่มีใบเบิก</p>'}
        </div>
        <div id="rt-detail" class="mt-3"></div>`);
@@ -1482,6 +2050,19 @@ function loadIssue(btn) {
   run(btn, async () => {
     S.issue = await api('findIssue', $('rt-id').value.trim());
     renderReturn();
+  });
+}
+
+/** รูปหลักฐานผู้เบิกของใบเบิกหนึ่ง (หัวหน้าขึ้นไป) — แสดงใต้ใบเบิกในหน้าคืนของ */
+function showIssuePhoto(id, btn) {
+  run(btn, async () => {
+    const r = await api('getIssuePhoto', id), box = $('rt-photo');
+    if (!box) return;
+    box.innerHTML = r.dataUrl
+      ? `<img src="${r.dataUrl}" alt="" style="max-width:100%;border-radius:10px"><div class="text-xs text-slate-500 mt-1">ถ่ายเมื่อ ${esc(r.ts)} · บัญชี ${esc(r.by)}</div>`
+      : r.skipped ? `<div class="p-2 rounded-lg bg-red-50 text-red-700 text-sm">เบิกโดยไม่มีรูป — ${esc(r.reason)}<div class="text-xs mt-0.5">${esc(r.ts)} · อนุมัติโดย ${esc(r.by)}</div></div>`
+      : r.missing ? '<div class="p-2 rounded-lg bg-amber-50 text-amber-800 text-sm">ไฟล์รูปหายจาก Drive (ถูกลบหรือย้าย) — ตรวจโฟลเดอร์หลักฐานการเบิก</div>'
+      : '<div class="text-sm text-slate-400">ไม่มีรูปของใบเบิกนี้</div>';
   });
 }
 
@@ -1500,6 +2081,7 @@ function renderReturn() {
       <div class="text-sm"><b class="font-mono">${esc(s.issueId)}</b> · ${esc(s.ts)}</div>
       <div class="text-xs text-slate-500">เครื่อง ${esc(s.machine)}
         ${s.jobNo ? ' · ใบแจ้งซ่อม ' + esc(s.jobNo) : ''} · ผู้เบิก ${esc(s.requester)}</div>
+      ${s.photo ? `<button onclick="showIssuePhoto('${esc(s.issueId)}',this)" class="btn btn-soft text-xs mt-2">${s.photo === 'OK' ? '📷 ดูรูปผู้เบิก' : '⚠ เบิกไม่มีรูป — ดูเหตุผล'}</button><div id="rt-photo" class="mt-2"></div>` : ''}
       <table class="w-full text-sm mt-2">
         <tr class="text-left text-slate-500"><th>อะไหล่</th><th class="text-right">เบิก</th>
             <th class="text-right">คืนได้</th><th class="text-right">คืนครั้งนี้</th></tr>
@@ -1512,8 +2094,7 @@ function renderReturn() {
                    inputmode="numeric" class="field text-center num" style="width:72px">
           </td></tr>`).join('')}
       </table>
-      <label class="block text-xs text-slate-500 mt-2">สาเหตุที่คืน</label>
-      <input id="rt-reason" value="เบิกเกิน" class="field">
+      ${field('rt-reason', 'สาเหตุที่คืน', 'เบิกเกิน')}
       <div class="flex items-center gap-2 mt-3">
         <span class="text-sm text-slate-500">คืนรวม ${total} หน่วย</span>
         <button onclick="doReturn(this)" class="btn btn-primary ml-auto px-5" ${total ? '' : 'disabled'}>
@@ -1546,40 +2127,138 @@ function doReturn(btn) {
  * ========================================================================= */
 
 const LABEL_SHEETS = {
+  // โปสเตอร์ A5 หนึ่งรูปต่อแผ่น — เฉพาะโหมด QR เมนู (แปะผนัง/หน้าเครื่อง) · สูง 208 ไม่ใช่ 210: เผื่อปัดเศษของเบราว์เซอร์ ไม่งั้นได้หน้าว่างต่อท้ายทุกแผ่น
+  'A5-1':    { name: 'A5 · 1 รูปต่อแผ่น (148×210mm) — โปสเตอร์ QR เมนู', page: 'A5', cols: 1, rows: 1, w: 148, h: 208, gapX: 0, gapY: 0, padX: 0, padY: 0, menuOnly: true },
   'A4-8':    { name: 'A4 · 8 ดวง (105×74mm) — ป้ายช่องใหญ่', page: 'A4', cols: 2, rows: 4, w: 105, h: 74,   gapX: 0,   gapY: 0, padX: 0,   padY: 0.5 },
   'A4-12':   { name: 'A4 · 12 ดวง (105×48mm)',               page: 'A4', cols: 2, rows: 6, w: 105, h: 48,   gapX: 0,   gapY: 0, padX: 0,   padY: 4.5 },
   'A4-24':   { name: 'A4 · 24 ดวง (70×37mm)',                page: 'A4', cols: 3, rows: 8, w: 70,  h: 37,   gapX: 0,   gapY: 0, padX: 0,   padY: 6.5 },
   'A4-40':   { name: 'A4 · 40 ดวง (48×25mm)',                page: 'A4', cols: 4, rows: 10, w: 48.5, h: 25.4, gapX: 0, gapY: 0, padX: 8,   padY: 21.5 },
-  'A4-65':   { name: 'A4 · 65 ดวง (38×21mm) — เล็กสุด',      page: 'A4', cols: 5, rows: 13, w: 38,  h: 21.2, gapX: 2.5, gapY: 0, padX: 4.7, padY: 10.7 },
-  'ROLL-50': { name: 'ม้วน · 50×25mm',                       page: '50mm 25mm', cols: 1, rows: 1, w: 50, h: 25, gapX: 0, gapY: 0, padX: 0, padY: 0 }
+  'A4-65':   { name: 'A4 · 65 ดวง (38×21mm) — เล็ก',         page: 'A4', cols: 5, rows: 13, w: 38,  h: 21.2, gapX: 2.5, gapY: 0, padX: 4.7, padY: 10.7 },
+  // เล็กระดับเครื่องมือวัด/ของชิ้นเล็ก — ตั้งแต่ 3 ขนาดนี้ลงไป (สูง ≤ 26mm) แท็กเครื่องมือใช้ผัง "tiny"
+  'A4-189':  { name: 'A4 · 189 ดวง (25.4×10mm) — เล็กมาก',   page: 'A4', cols: 7, rows: 27, w: 25.4, h: 10, gapX: 2.54, gapY: 0, padX: 8.5, padY: 13.5 },
+  'ROLL-50': { name: 'ม้วน · 50×25mm',                       page: '50mm 25mm', cols: 1, rows: 1, w: 50, h: 25, gapX: 0, gapY: 0, padX: 0, padY: 0 },
+  'ROLL-30x15': { name: 'ม้วน · 30×15mm — เล็ก',             page: '30mm 15mm', cols: 1, rows: 1, w: 30, h: 15, gapX: 0, gapY: 0, padX: 0, padY: 0 },
+  'ROLL-25x10': { name: 'ม้วน · 25×10mm — เล็กมาก',          page: '25mm 10mm', cols: 1, rows: 1, w: 25, h: 10, gapX: 0, gapY: 0, padX: 0, padY: 0 }
 };
+const LABEL_TINY_H = 26;     // สูงไม่เกินนี้ (มม.) = ผังแนวนอน QR ซ้าย ข้อความขวา
 
 const LB = {
   sheet: 'A4-24', mode: 'part', code: 'CODE128', queue: [], offX: 0, offY: 0,
+  showDue: true, toolsTried: false,   // โหมดเครื่องมือ: พิมพ์วันครบสอบเทียบ · โหลดทะเบียนใหม่ทุกครั้งที่เข้าโหมด
+  appUrl: '', urlTried: false,        // โหมด QR เมนู: ที่อยู่เว็บแอป (…/exec) ดึงจากเซิร์ฟเวอร์ แก้เองได้
+  showBuy: true, lampsTried: false,   // โหมดหลอด UV: พิมพ์วันที่ซื้อ · โหลดทะเบียนหลอดใหม่ทุกครั้งที่เข้าโหมด
   showName: true, showLoc: true, showMin: true, showMachine: false, showCode: true,
   showLogo: false            // สติกเกอร์เล็กพื้นที่มีค่ากว่า — เปิดเองตอนใช้ป้ายใหญ่
 };
 
+/* ไลบรารีสองตัวนี้หนัก 48 KB แต่ใช้เฉพาะหน้าแท็ก ซึ่งเป็นของวิศวกร นาน ๆ ครั้ง
+   โหลดตอนเปิดแอป = ถ่วงเวลาช่างทุกคนทุกครั้งที่เปิด บน Wi-Fi โรงงาน — จึงย้ายมาโหลดตอนใช้จริง
+   JsBarcode ใช้บิลด์เฉพาะ code128 (28 KB) ไม่ใช่ .all (61 KB) — ที่นี่ใช้ฟอร์แมตเดียว */
+const LABEL_LIBS = [
+  ['https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/barcodes/JsBarcode.code128.min.js',
+   () => window.JsBarcode],
+  ['https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js',
+   () => window.QRCode]
+];
+
+let labelLibsReady = null;
+function loadLabelLibs() {
+  if (labelLibsReady) return labelLibsReady;
+  labelLibsReady = Promise.all(LABEL_LIBS.filter(x => !x[1]()).map(([url, got]) =>
+    new Promise((ok, fail) => {
+      const s = document.createElement('script');
+      s.src = url;
+      s.onload = () => got() ? ok() : fail(new Error('โหลดตัวสร้างบาร์โค้ดไม่สำเร็จ'));
+      s.onerror = () => fail(new Error('โหลดตัวสร้างบาร์โค้ดไม่ได้ — ตรวจอินเทอร์เน็ต'));
+      document.head.appendChild(s);
+    })
+  // Wi-Fi โรงงานหลุดบ่อย — ล้าง cache ตอนล้มเหลว ไม่งั้นกดใหม่กี่ครั้งก็ค้างที่ promise เดิม
+  )).catch(e => { labelLibsReady = null; throw e; });
+  return labelLibsReady;
+}
+
 function viewLabels() {
+  if (LB.mode !== 'menu' && LABEL_SHEETS[LB.sheet].menuOnly) LB.sheet = 'A4-24';   // ขนาดโปสเตอร์ใช้ได้เฉพาะ QR เมนู
   const s = LABEL_SHEETS[LB.sheet];
   const perSheet = s.cols * s.rows;
   const total = LB.queue.reduce((n, q) => n + q.count, 0);
   const locs = Array.from(new Set(S.parts.map(p => p.location).filter(Boolean))).sort();
+  const tiny = labelIsTiny(s);
+
+  // ทะเบียนเครื่องมือไม่ได้อยู่ใน catalog ของอะไหล่ — โหลดตอนเข้าโหมดนี้ (ครั้งเดียวต่อการเข้า
+  // ล้มเหลวก็ไม่วนซ้ำ) ได้ข้อมูลใหม่ทุกครั้งที่เข้า เพราะวันครบสอบเทียบบนแท็กต้องไม่เก่า
+  if (LB.mode === 'tool' && !LB.toolsTried) {
+    LB.toolsTried = true;
+    api('getTools').then(r => { S.tools = r; }).catch(e => toast(e.message))
+      .finally(() => { if (S.tab === 'labels') viewLabels(); });
+  }
+  // โหมด QR เมนู: ถามเซิร์ฟเวอร์ว่าเว็บแอปอยู่ที่ไหน (ครั้งเดียวต่อการเข้า) — ผู้ใช้แก้ช่อง URL เองได้ถ้าที่ได้มาไม่ใช่ลิงก์ที่ช่างใช้
+  if (LB.mode === 'menu' && !LB.urlTried) {
+    LB.urlTried = true;
+    api('getAppUrl').then(u => { if (!LB.appUrl && typeof u === 'string') LB.appUrl = u; }).catch(e => toast(e.message))
+      .finally(() => { if (S.tab === 'labels') viewLabels(); });
+  }
+  // ทะเบียนหลอด UV — เหตุผลเดียวกัน (สำรอง/ติดตั้งอยู่ เปลี่ยนตลอด)
+  if (LB.mode === 'lamp' && !LB.lampsTried) {
+    LB.lampsTried = true;
+    api('getLamps').then(r => { S.lamps = r.lamps; S.lampCounts = r.counts; }).catch(e => toast(e.message))
+      .finally(() => { if (S.tab === 'labels') viewLabels(); });
+  }
 
   $('view').innerHTML = `
-    <div class="h-full flex flex-col lg:flex-row min-h-0">
+    <div class="h-full flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-visible">
 
-      <section class="lg:w-[400px] shrink-0 border-b lg:border-b-0 lg:border-r bg-white flex flex-col min-h-0">
+      <section class="lg:w-[400px] shrink-0 border-b lg:border-b-0 lg:border-r bg-white flex flex-col lg:min-h-0">
         <div class="p-3 border-b space-y-2">
           <div class="flex gap-1 p-1 rounded-xl bg-slate-100">
-            ${[['part', 'ป้ายอะไหล่'], ['loc', 'ป้ายช่องเก็บ']].map(([k, label]) => `
-              <button onclick="LB.mode='${k}';LB.queue=[];viewLabels()"
+            ${[['part', 'อะไหล่'], ['loc', 'ช่องเก็บ'], ['tool', 'เครื่องมือ'], ['lamp', 'หลอด UV'], ['menu', 'QR เมนู']].map(([k, label]) => `
+              <button onclick="setLabelMode('${k}')"
                 class="flex-1 rounded-lg text-sm font-semibold transition
                        ${LB.mode === k ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500'}"
                 style="height:34px">${label}</button>`).join('')}
           </div>
 
-          ${LB.mode === 'part' ? `
+          ${LB.mode === 'tool' ? `
+            <input id="lb-q" list="lb-tools" placeholder="พิมพ์รหัสหรือชื่อเครื่องมือ (TL0001)"
+                   onkeydown="if(event.key==='Enter')addToolLabel()" class="field text-sm">
+            <datalist id="lb-tools">${S.tools.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</datalist>
+            <div class="flex gap-2">
+              <button onclick="addToolLabel()" class="btn btn-ink flex-1 text-sm">เพิ่ม</button>
+              <button onclick="addToolLabels('due')" class="btn btn-soft text-sm">ครบ/ใกล้ครบสอบเทียบ (${S.tools.filter(toolDue).length})</button>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="addToolLabels('gauge')" class="btn btn-soft flex-1 text-sm">
+                เครื่องมือวัดทั้งหมด (${S.tools.filter(t => t.kind === TOOL_GAUGE).length})</button>
+              <button onclick="addToolLabels('all')" class="btn btn-soft flex-1 text-sm">
+                ทั้งทะเบียน (${S.tools.length})</button>
+            </div>
+            <p class="text-xs text-slate-400">QR ในแท็ก = รหัสเครื่องมือ (TL0001) · สแกนจากหน้าเบิกแล้วเปิดการ์ดเครื่องมือ
+               ยืม/คืนได้ทันที${S.tools.length ? '' : ' · <b>ยังไม่ได้ข้อมูลเครื่องมือ</b>'}</p>`
+          : LB.mode === 'menu' ? `
+            <input id="lb-url" value="${esc(LB.appUrl)}" title="ที่อยู่เว็บแอป — ลิงก์ …/exec ที่ช่างใช้เข้าระบบ"
+                   placeholder="ที่อยู่เว็บแอป https://script.google.com/macros/s/…/exec"
+                   onchange="LB.appUrl=this.value.trim();viewLabels()" class="field text-sm font-mono">
+            ${LB.appUrl && !/\/exec\/?$/.test(LB.appUrl.split('?')[0]) ? '<p class="text-xs text-amber-700">⚠ ปกติลิงก์ลงท้าย /exec — ลิงก์ทดสอบ (/dev) ช่างอื่นเปิดไม่ได้</p>' : ''}
+            ${LB.appUrl ? '' : '<p class="text-xs text-amber-700">⚠ ยังไม่มีที่อยู่เว็บแอป — วางลิงก์ที่ช่างใช้เข้าระบบ</p>'}
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="MENU_LINKS.forEach(m => pushLabel(m[0]));viewLabels()" class="btn btn-ink text-xs px-3" style="height:32px">+ ทุกหน้า (${MENU_LINKS.length})</button>
+              ${MENU_LINKS.map(m => `<button onclick="addMenuLabel('${m[0]}')" class="btn btn-soft text-xs px-3" style="height:32px">+ ${esc(m[1])}</button>`).join('')}
+            </div>
+            <p class="text-xs text-slate-400">ช่างสแกน → ใส่ PIN → เปิดหน้านั้นเลย · ใช้ป้าย A4 8–12 ดวง</p>`
+          : LB.mode === 'lamp' ? `
+            <input id="lb-q" list="lb-lamps" placeholder="พิมพ์รหัสหลอด (UV-L-261126-01)"
+                   onkeydown="if(event.key==='Enter')addLampLabel()" class="field text-sm">
+            <datalist id="lb-lamps">${S.lamps.map(l => `<option value="${esc(l.id)}">${esc(l.status)}</option>`).join('')}</datalist>
+            <div class="flex gap-2">
+              <button onclick="addLampLabel()" class="btn btn-ink flex-1 text-sm">เพิ่ม</button>
+              <button onclick="addLampLabels('spare')" class="btn btn-soft text-sm">
+                สำรอง (${S.lamps.filter(l => l.status === 'สำรอง').length})</button>
+              <button onclick="addLampLabels('all')" class="btn btn-soft text-sm">
+                ทั้งทะเบียน (${S.lamps.length})</button>
+            </div>
+            <p class="text-xs text-slate-400">QR ในแท็ก = รหัสหลอด (UV-L-ปีเดือนวัน-ลำดับ) · สแกนจากหน้าเบิกแล้วเปิดการ์ดหลอด
+               ติดตั้ง/ถอด/ดูอายุได้ทันที${S.lamps.length ? '' : ' · <b>ยังไม่มีหลอดในทะเบียน</b> (ลงทะเบียนที่แท็บ 💡 หลอด UV)'}</p>`
+          : LB.mode === 'part' ? `
             <input id="lb-q" list="parts" placeholder="สแกนหรือพิมพ์รหัสอะไหล่"
                    onkeydown="if(event.key==='Enter')addLabel()" class="field text-sm">
             <div class="flex gap-2">
@@ -1597,7 +2276,7 @@ function viewLabels() {
               เพิ่มทุกตัวที่มีของในคลัง (${S.parts.filter(p => p.stock > 0).length})</button>`
           : `
             <p class="text-xs text-slate-400">ป้ายชื่อช่อง/ชั้นวาง — สแกนแล้วได้รหัสช่อง
-               ใช้ตอนนับสต๊อกเพื่อบอกว่ากำลังยืนอยู่ช่องไหน</p>
+               ใช้ที่หน้าเบิก สแกนแล้วรายการอะไหล่จะกรองตามช่องที่ยืนอยู่</p>
             <div class="flex gap-2">
               <input id="lb-newloc" placeholder="พิมพ์รหัสช่อง เช่น A1" class="field text-sm"
                      onkeydown="if(event.key==='Enter')addLocLabel()">
@@ -1607,36 +2286,44 @@ function viewLabels() {
               เพิ่มทุกช่องที่มีในคลัง (${locs.length})</button>`}
         </div>
 
-        <div id="lb-queue" class="flex-1 overflow-y-auto p-3 space-y-2 min-h-0"></div>
+        <div id="lb-queue" class="flex-1 overflow-y-auto p-3 space-y-2 min-h-[11rem] max-h-[45vh] lg:min-h-0 lg:max-h-none"></div>
 
         <div class="p-3 border-t space-y-2">
           <div class="flex gap-2">
             <div class="flex-1">
               <label class="block text-xs text-slate-500">ขนาดสติกเกอร์</label>
               <select onchange="LB.sheet=this.value;viewLabels()" class="field text-sm">
-                ${Object.keys(LABEL_SHEETS).map(k =>
+                ${Object.keys(LABEL_SHEETS).filter(k => !LABEL_SHEETS[k].menuOnly || LB.mode === 'menu').map(k =>
                   `<option value="${k}" ${k === LB.sheet ? 'selected' : ''}>${LABEL_SHEETS[k].name}</option>`).join('')}
               </select>
             </div>
-            <div style="width:120px">
+            ${LB.mode === 'menu' ? '' : `<div style="width:120px">
               <label class="block text-xs text-slate-500">ชนิดรหัส</label>
               <select onchange="LB.code=this.value;viewLabels()" class="field text-sm">
                 <option value="CODE128" ${LB.code === 'CODE128' ? 'selected' : ''}>บาร์โค้ด</option>
                 <option value="QR" ${LB.code === 'QR' ? 'selected' : ''}>QR</option>
                 <option value="BOTH" ${LB.code === 'BOTH' ? 'selected' : ''}>ทั้งคู่</option>
               </select>
-            </div>
+            </div>`}
           </div>
 
           <div class="flex flex-wrap gap-x-3 gap-y-1 text-sm pt-1">
-            ${[['showCode', 'พิมพ์ตัวรหัส'], ['showName', 'ชื่ออะไหล่'], ['showLoc', 'ช่องเก็บ'],
-               ['showMin', 'Min'], ['showMachine', 'เครื่อง'], ['showLogo', 'โลโก้']]
-              .filter(([k]) => LB.mode === 'part' || k === 'showCode' || k === 'showLogo')
+            ${[['showCode', 'พิมพ์ตัวรหัส'], ['showName', LB.mode === 'tool' ? 'ชื่อเครื่องมือ' : LB.mode === 'lamp' ? 'คำว่า “หลอด UV”' : LB.mode === 'menu' ? 'ชื่อหน้า' : 'ชื่ออะไหล่'],
+               ['showLoc', 'ช่องเก็บ'], ['showMin', 'Min'], ['showMachine', 'เครื่อง'],
+               ['showDue', 'วันครบสอบเทียบ'], ['showBuy', 'วันที่ซื้อ'], ['showLogo', 'โลโก้']]
+              .filter(([k]) => ({ part: ['showCode', 'showName', 'showLoc', 'showMin', 'showMachine', 'showLogo'],
+                                  loc: ['showCode', 'showLogo'],
+                                  tool: ['showCode', 'showName', 'showDue', 'showLogo'],
+                                  lamp: ['showCode', 'showName', 'showBuy', 'showLogo'],
+                                  menu: ['showName', 'showLogo'] })[LB.mode].includes(k))
               .map(([k, label]) => `<label class="flex items-center gap-1.5">
                 <input type="checkbox" ${LB[k] ? 'checked' : ''}
                        onchange="LB.${k}=this.checked;viewLabels()"><span>${label}</span></label>`).join('')}
           </div>
 
+          ${LB.mode === 'menu' && s.h < 40 ? '<p class="text-xs text-amber-700">⚠ ป้ายเล็กเกินไปสำหรับ QR ลิงก์ยาว — เลือก A4 · 8 หรือ 12 ดวง</p>' : ''}
+          ${tiny ? `<p class="text-xs text-slate-400">ป้ายขนาดนี้พิมพ์เป็น QR เท่านั้น — บาร์โค้ดเส้นต้องกว้างกว่าป้าย
+            · ชื่อแสดงเมื่อป้ายสูงตั้งแต่ 15mm</p>` : ''}
           <label class="block text-xs text-slate-500 pt-1">ขยับแผ่น (มม.) — เครื่องพิมพ์แต่ละตัวเพี้ยนไม่เท่ากัน</label>
           <div class="flex gap-2 items-center">
             <span class="text-xs text-slate-400 w-8">ขวา</span>
@@ -1659,7 +2346,7 @@ function viewLabels() {
         </div>
       </section>
 
-      <section class="flex-1 overflow-auto p-4 min-h-0" style="background:#e9edf3">
+      <section class="flex-1 overflow-auto p-4 min-h-[26rem] lg:min-h-0 shrink-0 lg:shrink" style="background:#e9edf3">
         <div id="label-preview"></div>
       </section>
     </div>`;
@@ -1675,6 +2362,110 @@ function tagThis(part) {
   LB.mode = 'part';
   LB.queue = [{ key: part, count: 1 }];
   go('labels');
+}
+
+/** สลับโหมดป้าย — โหมดเครื่องมือเริ่มที่ QR + ขนาดเล็ก เพราะของชิ้นเล็กไม่มีที่พอสำหรับบาร์โค้ดเส้น */
+function setLabelMode(k) {
+  LB.mode = k;
+  LB.queue = [];
+  LB.toolsTried = false;
+  LB.lampsTried = false;
+  LB.urlTried = false;
+  if (k === 'menu') {
+    LB.code = 'QR';
+    if (LABEL_SHEETS[LB.sheet].h < 40) LB.sheet = 'A4-8';          // ลิงก์ยาว = QR หนาแน่น ต้องใหญ่พอให้มือถืออ่านติด
+  }
+  if (k === 'tool' || k === 'lamp') {
+    LB.code = 'QR';
+    if (LABEL_SHEETS[LB.sheet].h > LABEL_TINY_H) LB.sheet = 'A4-65';
+  }
+  viewLabels();
+}
+
+/** ทางลัดจากการ์ดเครื่องมือ: เอาชิ้นนี้ขึ้นแผ่นแล้วเด้งไปหน้าแท็ก */
+function tagTool(id) {
+  closeModal();
+  LB.queue = [{ key: id, count: 1 }];
+  LB.mode = 'tool';
+  LB.toolsTried = true;                // S.tools เพิ่งโหลดมาสดจากหน้าเครื่องมือ
+  LB.code = 'QR';
+  if (LABEL_SHEETS[LB.sheet].h > LABEL_TINY_H) LB.sheet = 'A4-65';
+  go('labels');
+}
+
+/** ทางลัดจากหน้าหลอด UV / หลังลงทะเบียน: เอาหลอดเหล่านี้ขึ้นแผ่นแล้วเด้งไปหน้าแท็ก */
+function tagLamps(ids) {
+  closeModal();
+  LB.queue = ids.map(id => ({ key: id, count: 1 }));
+  LB.mode = 'lamp';
+  LB.lampsTried = true;                // S.lamps เพิ่งโหลดมาสดจากหน้าหลอด
+  LB.code = 'QR';
+  if (LABEL_SHEETS[LB.sheet].h > LABEL_TINY_H) LB.sheet = 'A4-65';
+  go('labels');
+}
+
+function menuUrl(key) {
+  const base = (LB.appUrl || '').split('?')[0].replace(/#.*$/, '');
+  return base + '?p=' + encodeURIComponent(key);
+}
+
+function addMenuLabel(key) {
+  pushLabel(key);
+  viewLabels();
+}
+
+function addLampLabel() {
+  const box = $('lb-q');
+  const raw = box ? box.value.trim().toLowerCase() : '';
+  if (!raw) return;
+  const l = S.lamps.find(x => x.id.toLowerCase() === raw);
+  if (!l) { toast('ไม่พบหลอด ' + raw); return; }
+  box.value = '';
+  pushLabel(l.id);
+  viewLabels();
+}
+
+function addLampLabels(which) {
+  const hits = S.lamps.filter(l => which === 'all' || l.status === 'สำรอง');
+  hits.forEach(l => pushLabel(l.id));
+  viewLabels();
+  toast('เพิ่ม ' + hits.length + ' ดวง', true);
+}
+
+function addToolLabel() {
+  const box = $('lb-q');
+  const raw = box ? box.value.trim().toLowerCase() : '';
+  if (!raw) return;
+  const t = S.tools.find(x => x.id.toLowerCase() === raw) || S.tools.find(x => x.name.toLowerCase() === raw);
+  if (!t) { toast('ไม่พบเครื่องมือ ' + raw); return; }
+  box.value = '';
+  pushLabel(t.id);
+  viewLabels();
+}
+
+function addToolLabels(which) {
+  const hits = S.tools.filter(t => toolPass(t, which));
+  hits.forEach(t => pushLabel(t.id));
+  viewLabels();
+  toast('เพิ่ม ' + hits.length + ' ดวง', true);
+}
+
+/** ของที่จะพิมพ์ 1 รายการในคิว — ตามโหมด (ใช้ทั้งรายการคิวและแผ่นตัวอย่าง) */
+function labelItem(key) {
+  if (LB.mode === 'tool') {
+    const t = S.tools.find(x => x.id === key);
+    return { part: key, name: t ? t.name : key, tool: t || null, isTool: true };
+  }
+  if (LB.mode === 'menu') {
+    const m = MENU_LINKS.find(x => x[0] === key);
+    return { part: menuUrl(key), name: m ? m[1] : key, hint: m ? m[2] : '', isMenu: true };
+  }
+  if (LB.mode === 'lamp') {
+    const l = S.lamps.find(x => x.id === key);
+    return { part: key, name: 'หลอด UV', lamp: l || null, isLamp: true };
+  }
+  if (LB.mode === 'loc') return { part: key, name: '', location: key, min: 0, unit: '', machine: '', isLoc: true };
+  return byPart(key) || { part: key, name: key, location: '', min: 0, unit: '', machine: '' };
 }
 
 /* ---- คิวที่จะพิมพ์ ------------------------------------------------------- */
@@ -1740,7 +2531,7 @@ function setLabelCount(key, n) {
 
 function renderLabelQueue() {
   $('lb-queue').innerHTML = LB.queue.length ? LB.queue.map(q => {
-    const p = LB.mode === 'part' ? (byPart(q.key) || { name: q.key, location: '' }) : null;
+    const p = LB.mode === 'loc' ? null : labelItem(q.key);
     return `
     <div class="flex items-center gap-2 p-2 rounded-xl bg-slate-100">
       <div class="flex-1 min-w-0">
@@ -1770,7 +2561,7 @@ function labelSheetHtml() {
   // แผ่นที่กว้างเกินหน้ากระดาษจะพิมพ์คอลัมน์หนึ่งหายไปเฉย ๆ — จับตรงนี้ ไม่ใช่
   // หลังจากใครป้อนกระดาษสติกเกอร์แผ่นจริงเข้าไปแล้ว
   const sheetW = s.cols * s.w + (s.cols - 1) * s.gapX + s.padX * 2;
-  if (s.page === 'A4' && sheetW > 210.5) {
+  if ((s.page === 'A4' && sheetW > 210.5) || (s.page === 'A5' && sheetW > 148.5)) {
     return '<p style="color:#b91c1c;padding:2rem;text-align:center">⚠ ' + s.name +
            ' = ' + sheetW.toFixed(1) + 'mm กว้างเกินหน้า A4</p>';
   }
@@ -1778,9 +2569,7 @@ function labelSheetHtml() {
 
   const flat = [];
   LB.queue.forEach(q => {
-    const item = LB.mode === 'part'
-      ? (byPart(q.key) || { part: q.key, name: q.key, location: '', min: 0, unit: '', machine: '' })
-      : { part: q.key, name: '', location: q.key, min: 0, unit: '', machine: '', isLoc: true };
+    const item = labelItem(q.key);
     for (let i = 0; i < q.count; i++) flat.push(item);
   });
   if (!flat.length) return '';
@@ -1800,7 +2589,8 @@ function labelSheetHtml() {
         grid-template-columns:repeat(${s.cols}, ${s.w}mm);
         column-gap:${s.gapX}mm; row-gap:${s.gapY}mm;
         ${pi ? 'break-before:page;page-break-before:always;' : ''}">
-      ${page.map((p, i) => `
+      ${page.map((p, i) => p.isMenu ? menuLabelHtml(p, s, pi, i, subSize) : p.isTool ? toolLabelHtml(p, s, pi, i, nameSize, subSize)
+        : p.isLamp ? lampLabelHtml(p, s, pi, i, nameSize, subSize) : `
         <div class="label" style="width:${s.w}mm;height:${s.h}mm">
           ${LB.showLogo ? `<img src="${logoSrc()}" alt="" style="height:${Math.max(3, s.h / 9)}mm;width:auto" onerror="this.remove()">` : ''}
           ${p.isLoc
@@ -1816,14 +2606,128 @@ function labelSheetHtml() {
 }
 
 /**
+ * QR แบบเวกเตอร์ (SVG) สำหรับป้ายเล็ก — qrcodejs วาดเป็นบิตแมปปัดเป็นพิกเซลเต็มต่อช่อง พอย่อเป็นมิลลิเมตร
+ * ขอบช่องเหลื่อมกัน ทดสอบถอดรหัสด้วย ZXing ที่ 13.6mm แล้วอ่านไม่ติดบางดวง · SVG คมเท่ากันทุกความละเอียดเครื่องพิมพ์
+ * ใช้โมเดลข้อมูลของ qrcodejs (_oQRCode) ไม่ต้องพึ่งไลบรารีเพิ่ม · เว้นขอบ 1 ช่องในกรอบ (ที่เหลือคือขอบสติกเกอร์)
+ *
+ * ระดับแก้ผิด H ไม่ใช่ M: ถอดรหัสด้วย ZXing (ตัวเดียวกับสแกนเนอร์ในแอป) แล้ว "TL0001" ระดับ M อ่านได้แค่ 28/46
+ * ขนาดที่ลอง ส่วน H อ่านได้ครบ 46/46 ทุกรหัสที่ลอง — และเครื่องมือหน้างานเปื้อนจาระบี/ถูกขูดง่าย H ทนกว่า
+ */
+function qrSvg(text, mm, level) {
+  const m = new QRCode(document.createElement('div'),
+    { text: text, width: 64, height: 64, correctLevel: QRCode.CorrectLevel[level || 'H'] })._oQRCode;
+  const n = m.getModuleCount();
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (m.isDark(r, c)) d += 'M' + c + ',' + r + 'h1v1h-1z';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${n + 2} ${n + 2}" shape-rendering="crispEdges"
+    style="width:${mm}mm;height:${mm}mm;display:block"><path d="${d}" fill="#000"/></svg>`;
+}
+
+const dmy = ymd => ymd ? ymd.slice(8, 10) + '/' + ymd.slice(5, 7) + '/' + ymd.slice(0, 4) : '';
+
+/**
+ * แท็กเครื่องมือ — ป้ายสูง ≤ LABEL_TINY_H ใช้ผังแนวนอน (QR ซ้าย · รหัส/ชื่อ/วันครบสอบเทียบขวา)
+ * ตัวอักษรไม่ต่ำกว่า 5.5px (~1.5mm) และชื่อจะแสดงเมื่อป้ายสูงตั้งแต่ 15mm เท่านั้น:
+ * ป้าย 10mm ใส่ชื่อไทยแล้วอ่านไม่ออก — รหัส + วันครบกำหนดอ่านได้ ชื่อเครื่องมือดูจากตัวเครื่องเอง
+ */
+function toolLabelHtml(p, s, pi, i, nameSize, subSize) {
+  const t = p.tool, tiny = s.h <= LABEL_TINY_H;
+  const code = `<div class="code" data-code="${esc(p.part)}" data-i="${pi}-${i}"></div>`;
+  const due = LB.showDue && t && t.calDue ? dmy(t.calDue) : '';
+  if (tiny) {
+    const id = Math.max(6, Math.min(10, s.h / 2.6)), sm = Math.max(5.5, id * 0.88);
+    return `
+        <div class="label tiny" style="width:${s.w}mm;height:${s.h}mm">${code}
+          <div class="txt">
+            ${LB.showCode ? `<div class="id" style="font-size:${id}px">${esc(p.part)}</div>` : ''}
+            ${LB.showName && s.h >= 15 ? `<div class="nm2" style="font-size:${sm}px;max-height:${sm * 2.3}px">${esc(p.name)}</div>` : ''}
+            ${due ? `<div style="font-size:${sm}px">ถึง ${due}</div>` : ''}
+          </div>
+        </div>`;
+  }
+  return `
+        <div class="label" style="width:${s.w}mm;height:${s.h}mm">
+          ${LB.showLogo ? `<img src="${logoSrc()}" alt="" style="height:${Math.max(3, s.h / 9)}mm;width:auto" onerror="this.remove()">` : ''}
+          ${LB.showName ? `<div class="nm" style="font-size:${nameSize}px;max-height:${nameSize * 2.5}px">${esc(p.name)}</div>` : ''}
+          ${code}
+          ${due ? `<div class="sub" style="font-size:${subSize}px">สอบเทียบถึง ${due}</div>` : ''}
+        </div>`;
+}
+
+/**
+ * ป้าย QR ลัดเมนู — ชื่อหน้าตัวใหญ่ + QR ของลิงก์ (วาดเป็นเวกเตอร์ ระดับแก้ผิด M: ลิงก์ ~110 ตัวอักษร ระดับ H หนาแน่นเกินไปบนป้ายขนาดนี้)
+ * + บอกว่าสแกนแล้วทำอะไร · ไม่พิมพ์ลิงก์ใต้ QR (ยาวจนอ่านไม่ได้ ไม่มีใครพิมพ์ตาม)
+ */
+function menuLabelHtml(p, s, pi, i, subSize) {
+  const big = Math.max(12, Math.min(40, s.h / 3.2)), hint = Math.max(subSize, 9, Math.min(18, s.h / 12));   // โปสเตอร์ A5 ตัวใหญ่ขึ้นตามขนาดป้าย
+  return `
+        <div class="label" style="width:${s.w}mm;height:${s.h}mm">
+          ${LB.showLogo ? `<img src="${logoSrc()}" alt="" style="height:${Math.max(3, s.h / 9)}mm;width:auto" onerror="this.remove()">` : ''}
+          ${LB.showName ? `<div class="nm" style="font-size:${big}px;max-height:${big * 2.4}px">${esc(p.name)}</div>` : ''}
+          <div class="code" data-code="${esc(p.part)}" data-i="${pi}-${i}"></div>
+          <div class="sub" style="font-size:${hint}px">${esc(p.hint)}</div>
+        </div>`;
+}
+
+/** ป้ายเครื่องมือ/หลอดที่สูงไม่เกิน LABEL_TINY_H — พิมพ์เป็น QR ผังแนวนอนเท่านั้น */
+function labelIsTiny(s) {
+  return (LB.mode === 'tool' || LB.mode === 'lamp') && s.h <= LABEL_TINY_H;
+}
+
+/**
+ * แท็กหลอด UV — โครงเดียวกับแท็กเครื่องมือ แต่รหัสยาวกว่า (UV-L-261126-01 = 14 ตัว) และต้องไม่ถูกตัดท้าย
+ * ป้ายเล็ก: ขนาดตัวอักษรของรหัสคำนวณจากความกว้างที่เหลือข้าง QR แทนการปล่อยให้ตัดด้วย "…"
+ * (รหัสที่ถูกตัด = อ่านด้วยตาไม่ได้ว่าซื้อวันไหน) ต่ำสุด 5px · วันที่ซื้อมาจากทะเบียน หรือถอดจากตัวรหัสเอง
+ */
+function lampLabelHtml(p, s, pi, i, nameSize, subSize) {
+  const l = p.lamp, tiny = s.h <= LABEL_TINY_H;
+  const code = `<div class="code" data-code="${esc(p.part)}" data-i="${pi}-${i}"></div>`;
+  const buy = (l && l.buy) || lampBuyFromCode(p.part);
+  const buyTxt = LB.showBuy && buy ? 'ซื้อ ' + dmy(buy) : '';
+  if (tiny) {
+    const qr = Math.min(s.h - 1.4, s.w * 0.5), avail = Math.max(6, s.w - qr - 3);   // mm ที่เหลือให้ข้อความ
+    const id = Math.max(5, Math.min(10, avail * 3.78 / (p.part.length * 0.68))), sm = Math.max(5.5, Math.min(id, 8));
+    return `
+        <div class="label tiny" style="width:${s.w}mm;height:${s.h}mm">${code}
+          <div class="txt">
+            ${LB.showCode ? `<div class="id" style="font-size:${id}px;text-overflow:clip">${esc(p.part)}</div>` : ''}
+            ${LB.showName && s.h >= 15 ? `<div class="nm2" style="font-size:${sm}px;max-height:${sm * 2.3}px">หลอด UV</div>` : ''}
+            ${buyTxt ? `<div style="font-size:${sm}px">${buyTxt}</div>` : ''}
+          </div>
+        </div>`;
+  }
+  return `
+        <div class="label" style="width:${s.w}mm;height:${s.h}mm">
+          ${LB.showLogo ? `<img src="${logoSrc()}" alt="" style="height:${Math.max(3, s.h / 9)}mm;width:auto" onerror="this.remove()">` : ''}
+          ${LB.showName ? `<div class="nm" style="font-size:${nameSize}px;max-height:${nameSize * 2.5}px">หลอด UV</div>` : ''}
+          ${code}
+          ${buyTxt ? `<div class="sub" style="font-size:${subSize}px">${buyTxt}</div>` : ''}
+        </div>`;
+}
+
+/**
  * วาดรหัสหลังมาร์กอัปลงจอแล้ว รหัสที่วาดไม่ได้จะขึ้นเตือนเป็นสีแดง
  * ไม่ใช่ปล่อยให้เป็นช่องว่าง — สติกเกอร์เปล่าหนึ่งดวงคือของที่หาไม่เจอทั้งปี
  */
-function drawLabelCodes(root) {
+async function drawLabelCodes(root) {
+  try {
+    await loadLabelLibs();
+  } catch (e) {
+    root.querySelectorAll('.code').forEach(box => {
+      box.innerHTML = '<div style="font-size:8px;color:#b91c1c">⚠ ' + esc(e.message) + '</div>';
+    });
+    return false;
+  }
   const s = LABEL_SHEETS[LB.sheet];
-  const both = LB.code === 'BOTH';
+  // ป้ายเครื่องมือขนาดเล็กบังคับ QR: บาร์โค้ด Code128 ของ TL0001 ยาว ~24mm ไม่พอที่ข้างข้อความ
+  const tiny = labelIsTiny(s);
+  const menu = LB.mode === 'menu';                    // ลิงก์ยาว: บังคับ QR เวกเตอร์ ไม่ใช้บาร์โค้ดเส้น
+  const both = LB.code === 'BOTH' && !tiny && !menu;
+  const useQR = LB.code === 'QR' || both || tiny || menu, useBar = !tiny && !menu && (LB.code === 'CODE128' || both);
   const barH = Math.max(16, Math.min(60, s.h * (both ? 0.5 : 0.9)));
   const qrPx = Math.round(Math.max(48, Math.min(180, (both ? s.h * 1.3 : s.h * 2))));
+  const qrMm = menu ? Math.max(18, Math.min(s.h - 20, s.w * 0.7))
+                    : Math.min(s.h - 1.4, s.w * 0.5);       // ป้ายเล็ก: QR สูงเกือบเต็มป้าย แต่ไม่เกินครึ่งความกว้าง
 
   root.querySelectorAll('.code').forEach(box => {
     const code = box.getAttribute('data-code');
@@ -1834,13 +2738,18 @@ function drawLabelCodes(root) {
     box.style.gap = '1.5mm';
     box.style.maxWidth = '100%';
     try {
-      if (LB.code === 'QR' || both) {
+      if (useQR) {
         const holder = document.createElement('div');
         box.appendChild(holder);
-        new QRCode(holder, { text: code, width: qrPx, height: qrPx,
-                             correctLevel: QRCode.CorrectLevel.M });
+        if (menu) {
+          holder.innerHTML = qrSvg(code, qrMm, 'M');
+        } else if (tiny) {
+          holder.innerHTML = qrSvg(code, qrMm);
+        } else {
+          new QRCode(holder, { text: code, width: qrPx, height: qrPx, correctLevel: QRCode.CorrectLevel.M });
+        }
       }
-      if (LB.code === 'CODE128' || both) {
+      if (useBar) {
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         box.appendChild(svg);
         JsBarcode(svg, code, {
@@ -1849,7 +2758,7 @@ function drawLabelCodes(root) {
           font: 'Inter, monospace'
         });
       }
-      if (LB.code === 'QR' && LB.showCode) {
+      if (LB.code === 'QR' && LB.showCode && !tiny && !menu) {
         const t = document.createElement('div');
         t.textContent = code;
         t.style.cssText = 'font:9px/1.1 Inter,monospace;text-align:center';
@@ -1860,6 +2769,7 @@ function drawLabelCodes(root) {
       box.innerHTML = '<div style="font-size:8px;color:#b91c1c">⚠ ' + esc(code) + '</div>';
     }
   });
+  return true;
 }
 
 function renderLabelSheet() {
@@ -1871,11 +2781,17 @@ function renderLabelSheet() {
   if (html) drawLabelCodes(box);
 }
 
-function printLabels() {
+async function printLabels() {
   const area = $('print-area');
   area.className = 'labels';
   area.innerHTML = labelSheetHtml();
-  drawLabelCodes(area);
+
+  // ต้องรอให้บาร์โค้ดวาดเสร็จก่อนสั่งพิมพ์ ไม่งั้นกระดาษสติกเกอร์หายทั้งแผ่น
+  if (!await drawLabelCodes(area)) {
+    area.className = '';
+    area.innerHTML = '';
+    return toast('โหลดตัวสร้างบาร์โค้ดไม่ได้ ยังพิมพ์ไม่ได้ — ตรวจอินเทอร์เน็ตแล้วลองใหม่');
+  }
 
   // ขนาดหน้ากระดาษเป็นของ preset จึงตั้งเฉพาะตอนพิมพ์ครั้งนี้
   let style = $('label-page-style');
@@ -1913,6 +2829,113 @@ function doLinkImages(btn) {
   });
 }
 
+/* ---- ซิงก์จากชีต "อะไหล่สต็อก / อะไหล่สินเปลือง" -----------------------
+ * ดูตัวอย่างก่อน (ไม่เขียนอะไร) → ติ๊กเลือก → ยืนยัน · เซิร์ฟเวอร์คำนวณแผนใหม่ตอนยืนยันเสมอ
+ * ref หนึ่งค่าต่อหนึ่งตัวอย่าง: เน็ตหลุดแล้วกดยืนยันซ้ำ ไม่เขียนเบิ้ล */
+let SYNC_REF = newRef();
+const SYNC_FIELD = { name: 'ชื่อ', machine: 'เครื่อง', level: 'Level', moq: 'MOQ', position: 'ตำแหน่งใช้งาน', location: 'ที่เก็บ' };
+
+function syncCount() {
+  const n = document.querySelectorAll('#sync-result input[data-g]:checked').length;
+  const b = $('sync-go');
+  if (b) { b.textContent = 'ยืนยันซิงก์ ' + n + ' รายการ'; b.disabled = !n; }
+}
+function syncAll(g, on) {
+  document.querySelectorAll('#sync-result input[data-g="' + g + '"]').forEach(x => { x.checked = on; });
+  syncCount();
+}
+function syncPick(g) {
+  return [...document.querySelectorAll('#sync-result input[data-g="' + g + '"]:checked')].map(x => x.value);
+}
+
+function syncGroup(g, title, hint, items, line, off) {
+  if (!items.length) return '';
+  return `
+    <div class="mt-3 border rounded-lg">
+      <div class="flex flex-wrap items-center gap-2 px-3 py-2 bg-slate-50 rounded-t-lg">
+        <b>${title}</b> <span class="text-xs text-slate-500">${items.length} รายการ</span>
+        <span class="ml-auto text-xs">
+          <button class="underline" onclick="syncAll('${g}',true)">เลือกทั้งหมด</button> ·
+          <button class="underline" onclick="syncAll('${g}',false)">ไม่เลือก</button>
+        </span>
+      </div>
+      ${hint ? `<div class="px-3 pt-1 text-xs text-slate-500">${hint}</div>` : ''}
+      <div class="max-h-72 overflow-y-auto px-3 py-1">
+        ${items.map(x => `
+          <label class="flex gap-2 items-start py-1 border-b border-slate-100 text-sm">
+            <input type="checkbox" data-g="${g}" value="${esc(x.part)}" ${off ? '' : 'checked'} onchange="syncCount()" class="mt-1">
+            ${line(x)}
+          </label>`).join('')}
+      </div>
+    </div>`;
+}
+
+function syncNote(title, items, line) {
+  if (!items.length) return '';
+  return `
+    <details class="mt-2 text-sm">
+      <summary class="cursor-pointer text-amber-800">⚠ ${title} (${items.length})</summary>
+      <div class="max-h-48 overflow-y-auto mt-1 pl-3 text-xs text-slate-600 space-y-0.5">${items.map(line).join('')}</div>
+    </details>`;
+}
+
+function renderSync(p) {
+  const code = x => `<span class="font-mono text-xs w-44 shrink-0 break-all">${esc(x.part)}</span>`;
+  const mapped = Object.keys(p.machineMap).filter(k => p.machineMap[k]).slice(0, 40);
+  const unmapped = Object.keys(p.unmapped);
+  const total = p.newParts.length + p.fills.length + p.adds.length + p.less.length;
+  return `
+    <div class="p-2 rounded-lg bg-slate-50 text-xs text-slate-600">
+      ${p.sheets.map(s => s.found ? `✓ ${esc(s.name)} (${s.rows} แถว)` : `<span class="text-rose-700">✗ ไม่พบชีต ${esc(s.name)}</span>`).join(' · ')}
+    </div>
+    ${total ? '' : '<div class="mt-2 p-2 rounded-lg bg-teal-50 text-teal-800">ไม่มีอะไรต้องซิงก์ — ข้อมูลในระบบตรงกับชีตแล้ว</div>'}
+    ${syncGroup('new', 'อะไหล่ใหม่ (ยังไม่มีในระบบ)', 'เพิ่มแถวใน Parts + ยอดยกมาตามจำนวนในชีต', p.newParts, x => `
+      ${code(x)}<span class="flex-1">${esc(x.name)} <span class="text-xs text-slate-400">${esc(x.category)}</span></span>
+      <span class="text-xs text-slate-500 text-right">${x.qty ? x.qty + ' (' + esc(x.qtySrc) + ')' : 'ไม่มียอด'} · ${esc(x.machine || 'ไม่ระบุเครื่อง')}</span>`)}
+    ${syncGroup('add', 'ยอดในชีตมากกว่าระบบ → เติมส่วนต่าง', 'ตรวจก่อนติ๊ก: ถ้าของถูกเบิกผ่านระบบไปแล้วแต่ชีตเดิมยังไม่ลด ยอดจะเกิน', p.adds, x => `
+      ${code(x)}<span class="flex-1">${esc(x.name)}</span>
+      <span class="text-xs text-slate-500 text-right">ระบบ ${x.sys} → ชีต ${x.src} (${esc(x.qtySrc)}) <b class="text-teal-700">+${x.diff}</b></span>`)}
+    ${syncGroup('fill', 'เติมข้อมูลที่ยังว่างในระบบ', 'เติมเฉพาะช่องว่าง ไม่เขียนทับค่าที่มีอยู่', p.fills, x => `
+      ${code(x)}<span class="flex-1">${esc(x.name)}</span>
+      <span class="text-xs text-slate-500 text-right">${Object.keys(x.fields).map(k => esc(SYNC_FIELD[k]) + ' = ' + esc(x.fields[k])).join(' · ')}</span>`)}
+    ${syncGroup('less', 'ยอดในชีตน้อยกว่าระบบ → ลดยอดให้ตรงชีต', 'ไม่ได้ติ๊กไว้ให้ — ตรวจก่อน: ถ้าชีตยังไม่รวมของที่รับเข้าผ่านระบบ การลดจะทำให้ยอดขาด · ตัดตาม FIFO/FEFO บันทึกเป็นปรับยอด', p.less, x => `
+      ${code(x)}<span class="flex-1">${esc(x.name)}</span>
+      <span class="text-xs text-slate-500 text-right">ระบบ ${x.sys} → ชีต ${x.src} (${esc(x.qtySrc)}) <b class="text-rose-700">${x.diff}</b></span>`, true)}
+    ${syncNote('มีในชีตแต่ถูกซ่อนในระบบ (Active = FALSE) — ไม่ได้แตะ', p.inactive, x => `<div>${esc(x.part)} ${esc(x.name)} — ${esc(x.sheet)} แถว ${x.row}</div>`)}
+    ${syncNote('ไม่มียอดในชีต (ทั้ง “คงเหลือ” และ “นับจริง” ว่าง)', p.noQty ? [p.noQty] : [], n => `<div>${n} แถว — ไม่ปรับยอดให้</div>`)}
+    ${syncNote('เครื่องจักรที่จับคู่กับชีต Machines ไม่ได้ — เว้นว่างไว้ (เพิ่มเครื่องแล้วซิงก์ซ้ำ ระบบเติมให้)', unmapped, k => `<div>${esc(k)} × ${p.unmapped[k]}</div>`)}
+    ${syncNote('ตรวจการจับคู่เครื่องจักร (ข้อความในชีต → รหัส)', mapped, k => `<div>${esc(k)} → <b>${esc(p.machineMap[k])}</b></div>`)}
+    ${syncNote('รหัสซ้ำในชีตเดิม (ใช้แถวแรก)', p.dupes, d => `<div>${esc(d)}</div>`)}
+    ${syncNote('แถวที่ข้าม' + (p.skippedTotal > p.skipped.length ? ' (แสดง ' + p.skipped.length + ' จาก ' + p.skippedTotal + ')' : ''), p.skipped, s => `<div>${esc(s.sheet)} แถว ${s.row}: ${esc(s.reason)}</div>`)}
+    ${total ? '<button id="sync-go" onclick="doSyncApply(this)" class="btn btn-ink mt-3"></button>' : ''}`;
+}
+
+function doSyncPreview(btn) {
+  run(btn, async () => {
+    const p = await api('syncPreview');
+    SYNC_REF = newRef();
+    $('sync-result').innerHTML = renderSync(p);
+    syncCount();
+  });
+}
+
+function doSyncApply(btn) {
+  const body = { ref: SYNC_REF, newParts: syncPick('new'), fills: syncPick('fill'), adds: syncPick('add'), cuts: syncPick('less') };
+  if (!body.newParts.length && !body.fills.length && !body.adds.length && !body.cuts.length) { toast('ยังไม่ได้เลือกรายการ', true); return; }
+  if (body.cuts.length && !confirm('ลดยอด ' + body.cuts.length + ' รายการให้ตรงชีต?\nตัดจาก batch เก่าสุดก่อน และย้อนกลับไม่ได้ (ต้องรับเข้าเพิ่มเอง)')) return;
+  run(btn, async () => {
+    const r = await api('syncApply', body);
+    SYNC_REF = newRef();
+    $('sync-result').innerHTML = r.duplicate
+      ? '<div class="p-2 rounded-lg bg-amber-50 text-amber-900">รายการชุดนี้ซิงก์ไปแล้ว ไม่ได้เขียนซ้ำ — กด “ดูตัวอย่าง” เพื่อดูสถานะล่าสุด</div>'
+      : `<div class="p-2 rounded-lg bg-teal-50 text-teal-800">
+           ซิงก์แล้ว: อะไหล่ใหม่ <b>${r.newParts}</b> · เติมข้อมูล <b>${r.fills}</b> · เพิ่มยอด <b>${r.adds}</b> รายการ (รวม +${r.qty} ชิ้น) · ลดยอด <b>${r.cuts}</b> รายการ (รวม −${r.cutQty} ชิ้น)
+           <div class="text-xs mt-1">กด “ดูตัวอย่าง” อีกครั้งเพื่อดูส่วนที่เหลือ</div>
+         </div>`;
+    await refresh();
+  });
+}
+
 /** ล็อก/ปลดชีตหลักฐาน — ปลดไว้เฉพาะตอนต้องซ่อมข้อมูลในชีตด้วยมือ */
 function doProtect(on, btn) {
   run(btn, async () => {
@@ -1927,19 +2950,49 @@ function doProtect(on, btn) {
 }
 
 function viewSettings() {
-  const keys = ['SITE_NAME', 'SITE_ADDRESS', 'CURRENCY', 'EXPIRY_WARN_DAYS', 'DEAD_STOCK_DAYS',
-                'REQUIRE_JOB_NO', 'SHOW_COST_TO_TECH', 'ALERT_EMAILS', 'SLIP_WIDTH', 'SLIP_FOOTER',
-                'LOGO_URL'];
   const label = {
     SITE_NAME: 'ชื่อคลัง', SITE_ADDRESS: 'ที่อยู่ / แผนก', CURRENCY: 'สกุลเงิน',
     EXPIRY_WARN_DAYS: 'เตือนหมดอายุล่วงหน้า (วัน)', DEAD_STOCK_DAYS: 'ของนอนเมื่อไม่เบิกเกิน (วัน)',
     REQUIRE_JOB_NO: 'บังคับเลขใบแจ้งซ่อม (1/0)', SHOW_COST_TO_TECH: 'ให้ช่างเห็นต้นทุน (1/0)',
     ALERT_EMAILS: 'อีเมลรับแจ้งเตือน', SLIP_WIDTH: 'ความกว้างใบเบิก (mm)', SLIP_FOOTER: 'ท้ายใบเบิก',
-    LOGO_URL: 'ลิงก์โลโก้ (ว่าง = ใช้โลโก้กลางที่ฝังในโค้ด)'
+    LOGO_URL: 'ลิงก์โลโก้ (ว่าง = ใช้โลโก้กลางที่ฝังในโค้ด)',
+    ISSUE_PHOTO: 'ถ่ายรูปผู้เบิกทุกครั้ง (1 = บังคับ · 0 = ไม่บังคับ) — เปิดหลังกดทดสอบกล้องผ่านแล้ว',
+    CAM_HAT: 'หมวกตลกในกล้องถ่ายรูปผู้เบิก (1 = เปิด · 0 = ปิด) — หมวกติดไปในรูปหลักฐานที่เก็บด้วย',
+    ISSUE_PHOTO_KEEP_MONTHS: 'เก็บรูปในโฟลเดอร์ใช้งานกี่เดือน ก่อนย้ายไป “เก็บถาวร”',
+    BLADE_HOURS_PER_DAY: 'ใบมีด — เครื่องเดินกี่ชั่วโมงต่อวัน',
+    BLADE_MAX_HOURS: 'ใบมีด — ครบกี่ชั่วโมงถือว่าถึงกำหนดเปลี่ยน (0 = ไม่เตือน)',
+    LAMP_HOURS_PER_DAY: 'หลอด UV — ติดตั้งอยู่แล้วเปิดกี่ชั่วโมงต่อวัน',
+    LAMP_MAX_HOURS: 'หลอด UV — อายุใช้งานรวมกี่ชั่วโมงถึงควรเปลี่ยน (0 = ไม่เตือน)'
   };
+  const keys = Object.keys(label);        // ลิสต์เดียว เพิ่มค่าระบบใหม่แล้วขึ้นจอเอง
 
   $('view').innerHTML = `
     <div class="h-full overflow-y-auto p-4 space-y-4">
+
+      <section class="card p-4">
+        <h2 class="font-bold">📷 กล้องถ่ายรูปผู้เบิก</h2>
+        <p class="text-sm text-slate-500 mt-1">
+          เมื่อเปิด (ค่า <span class="font-mono">ISSUE_PHOTO</span> = 1 ด้านล่าง) หน้าเบิกจะถ่ายรูปผู้เบิกทุกครั้งที่กดยืนยัน เก็บใน Drive แบบส่วนตัว
+          หัวหน้าช่างขึ้นไปดูได้ที่ คืนอะไหล่ › ใบเบิก · <b>กดทดสอบกล้องบนเครื่องที่ใช้เบิกจริงก่อนเปิดเสมอ</b>
+          ถ้าเครื่องนั้นเปิดกล้องไม่ได้ ช่างจะเบิกไม่ได้
+        </p>
+        <p class="text-xs text-slate-400 mt-1">ทีวี/อุปกรณ์ที่พิมพ์ที่อยู่ยาก: เปิดลิงก์เว็บแอปนี้ต่อท้ายด้วย <span class="font-mono">?page=camtest</span> เพื่อทดสอบกล้องโดยไม่ต้องล็อกอิน</p>
+        <button onclick="openCamTest()" class="btn btn-soft mt-3">📸 ทดสอบกล้องบนเครื่องนี้</button>
+      </section>
+
+      <section class="card p-4">
+        <h2 class="font-bold">🔄 ซิงก์จากชีต “อะไหล่สต็อก / อะไหล่สินเปลือง”</h2>
+        <p class="text-sm text-slate-500 mt-1">
+          ระบบอ่านจากชีต <span class="font-mono text-xs">Parts</span> และ <span class="font-mono text-xs">Batches_FIFO</span> เท่านั้น
+          อะไหล่ที่เพิ่มในสองชีตเดิมจึงไม่ขึ้นจนกว่าจะซิงก์ · กด “ดูตัวอย่าง” ก่อน (ยังไม่เขียนอะไร) แล้วติ๊กเลือกรายการที่จะเอาเข้า
+        </p>
+        <ul class="mt-2 text-xs text-slate-500 list-disc pl-5 space-y-0.5">
+          <li>อะไหล่ใหม่ → เพิ่มใน Parts พร้อมยอดยกมา · อะไหล่ที่มีแล้ว → เติมเฉพาะช่องที่ว่าง ไม่เขียนทับ</li>
+          <li>ยอด: ใช้ “นับจริง” ถ้ามี ไม่งั้นใช้ “คงเหลือ” · ชีตมากกว่าระบบ → เติมส่วนต่าง · น้อยกว่า → เตือนอย่างเดียว</li>
+        </ul>
+        <button onclick="doSyncPreview(this)" class="btn btn-ink mt-3">ดูตัวอย่าง</button>
+        <div id="sync-result" class="mt-2 text-sm"></div>
+      </section>
 
       <section class="card p-4">
         <h2 class="font-bold">🖼️ รูปอะไหล่</h2>
@@ -2065,21 +3118,17 @@ function editUser(email) {
   const u = email ? S.users.find(x => x.email === email) : { email: '', name: '', role: 'TECH', active: true, photo: '' };
   openModal(
     `<h2 class="text-lg font-bold">${email ? 'แก้ผู้ใช้' : 'เพิ่มผู้ใช้'}</h2>
-     <label class="block text-xs text-slate-500 mt-2">อีเมล</label>
-     <input id="uf-email" value="${esc(u.email)}" ${email ? 'readonly' : ''} class="field">
-     <label class="block text-xs text-slate-500 mt-2">ชื่อที่แสดง (ใช้เป็นชื่อผู้เบิก)</label>
-     <input id="uf-name" value="${esc(u.name)}" class="field">
+     ${field('uf-email', 'อีเมล', u.email, email ? 'readonly' : '')}
+     ${field('uf-name', 'ชื่อที่แสดง (ใช้เป็นชื่อผู้เบิก)', u.name)}
      <label class="block text-xs text-slate-500 mt-2">สิทธิ์</label>
      <select id="uf-role" class="field">
-       ${['TECH', 'LEAD', 'ENG'].map(r =>
+       ${['TECH', 'MT', 'LEAD', 'ENG', 'ADMIN', 'GM', 'DGM', 'DM'].map(r =>
          `<option value="${r}" ${u.role === r ? 'selected' : ''}>${ROLE_TH[r]} (${r})</option>`).join('')}
      </select>
-     <label class="block text-xs text-slate-500 mt-2">ลิงก์รูป (ไม่บังคับ)</label>
-     <input id="uf-photo" value="${esc(u.photo)}" class="field">
+     ${field('uf-photo', 'ลิงก์รูป (ไม่บังคับ)', u.photo)}
      <label class="flex items-center gap-2 mt-3 text-sm">
        <input id="uf-active" type="checkbox" ${u.active ? 'checked' : ''}><span>เปิดใช้งาน</span></label>`,
-    `<button onclick="closeModal()" class="btn btn-soft">ยกเลิก</button>
-     <button onclick="saveUserForm(this)" class="btn btn-ink ml-auto px-5">บันทึก</button>`);
+    saveFoot('saveUserForm(this)'));
 }
 
 function saveUserForm(btn) {
@@ -2100,8 +3149,7 @@ function askPin(email) {
      <p class="text-xs text-slate-400">เว้นว่างแล้วกดบันทึก = ล้าง PIN ให้เจ้าตัวตั้งใหม่เองตอนเข้าครั้งถัดไป</p>
      <input id="pf-pin" inputmode="numeric" maxlength="8" placeholder="4–8 หลัก"
             class="field mt-3 text-center text-xl tracking-[0.3em]">`,
-    `<button onclick="closeModal()" class="btn btn-soft">ยกเลิก</button>
-     <button onclick="doSetPin(this,'${esc(email)}')" class="btn btn-ink ml-auto px-5">บันทึก</button>`);
+    saveFoot(`doSetPin(this,'${esc(email)}')`));
 }
 
 function doSetPin(btn, email) {
@@ -2118,16 +3166,12 @@ function editMachine(code) {
   const m = code ? S.machines.find(x => x.code === code) : { code: '', name: '', area: '' };
   openModal(
     `<h2 class="text-lg font-bold">${code ? 'แก้เครื่องจักร' : 'เพิ่มเครื่องจักร / หน่วยงาน'}</h2>
-     <label class="block text-xs text-slate-500 mt-2">รหัส</label>
-     <input id="mf-code" value="${esc(m.code)}" class="field">
-     <label class="block text-xs text-slate-500 mt-2">ชื่อ</label>
-     <input id="mf-name" value="${esc(m.name)}" class="field">
-     <label class="block text-xs text-slate-500 mt-2">ไลน์ / พื้นที่</label>
-     <input id="mf-area" value="${esc(m.area)}" class="field">
+     ${field('mf-code', 'รหัส', m.code)}
+     ${field('mf-name', 'ชื่อ', m.name)}
+     ${field('mf-area', 'ไลน์ / พื้นที่', m.area)}
      <label class="flex items-center gap-2 mt-3 text-sm">
        <input id="mf-active" type="checkbox" checked><span>เปิดใช้งาน</span></label>`,
-    `<button onclick="closeModal()" class="btn btn-soft">ยกเลิก</button>
-     <button onclick="saveMachineForm(this)" class="btn btn-ink ml-auto px-5">บันทึก</button>`);
+    saveFoot('saveMachineForm(this)'));
 }
 
 function saveMachineForm(btn) {

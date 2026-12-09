@@ -291,14 +291,20 @@ const API = {
 
   // ต้องมี session (สิทธิ์ละเอียดถูกเช็กในตัวฟังก์ชันเอง)
   getBoot: getBoot, getCatalog: getCatalog, changeMyPin: changeMyPin,
+  getAppUrl: getAppUrl,        // LEAD ขึ้นไป (เช็กในตัวฟังก์ชัน) — สร้าง QR ลัดเมนู
 
   // TECH ขึ้นไป — เบิก คืน ดูใบเบิกของตัวเอง ดูบัตรสต๊อก
   issue: issue, returnParts: returnParts, getIssues: getIssues, findIssue: findIssue,
   getStockCard: getStockCard, previewPartCode: previewPartCode,
 
-  // เครื่องมือช่าง + ใบมีด — ช่างดูได้และเปลี่ยนสถานะใบมีดได้ แก้ข้อมูลหลักต้องหัวหน้าช่าง
-  getTools: getTools, saveTool: saveTool,
+  // เครื่องมือช่าง + ใบมีด — ช่างดูได้ ยืม/คืนเครื่องมือได้ และเปลี่ยนสถานะใบมีดได้ แก้ข้อมูลหลัก/สอบเทียบต้องหัวหน้าช่าง
+  getTools: getTools, saveTool: saveTool, toolAction: toolAction, getToolLog: getToolLog,
   getBlades: getBlades, saveBlade: saveBlade, bladeAction: bladeAction, getBladeLog: getBladeLog,
+  // หลอด UV — ช่างติดตั้ง/ถอด/ปลดหลอดได้ ลงทะเบียนหลอดใหม่ (ออกรหัสแท็ก) ต้องหัวหน้าช่าง
+  uploadIssuePhoto: uploadIssuePhoto,    // TECH — ผู้เบิกอัปรูปของตะกร้าตัวเอง (ผูกด้วย ref + ผู้อัป)
+  getIssuePhoto: getIssuePhoto,          // LEAD ขึ้นไป — ดูรูปหลักฐานการเบิก
+  syncPreview: syncPreview, syncApply: syncApply,   // LEAD ขึ้นไป — ซิงก์อะไหล่จากชีต "อะไหล่สต็อก/สินเปลือง" (ดูตัวอย่างก่อน แล้วเขียนเฉพาะที่ติ๊ก)
+  getLamps: getLamps, registerLamps: registerLamps, lampAction: lampAction, getLampLog: getLampLog,
 
   // หัวหน้าช่างขึ้นไป — รับเข้า สั่งซื้อ นับสต๊อก ตัดจำหน่าย แก้ข้อมูลอะไหล่ รายงาน
   receive: receive, generatePO: generatePO, getOpenPOs: getOpenPOs, cancelPO: cancelPO,
@@ -306,7 +312,7 @@ const API = {
   savePart: savePart, addCodeCategory: addCodeCategory, archivePart: archivePart, updateBatch: updateBatch, saveMachine: saveMachine,
 
   // วิศวกรปฏิบัติการ — ผู้ใช้ ตั้งค่า ประวัติ เก็บกวาด
-  getUsers: getUsers, saveUser: saveUser, setPin: setPin, linkPartImages: linkPartImages, savePartImage: savePartImage, getStorageHealth: getStorageHealth, backupAndTrim: backupAndTrim, protectSheets: protectSheets, seedOpeningStock: seedOpeningStock,
+  getUsers: getUsers, saveUser: saveUser, setPin: setPin, linkPartImages: linkPartImages, savePartImage: savePartImage, getStorageHealth: getStorageHealth, backupAndTrim: backupAndTrim, protectSheets: protectSheets,
   saveSettings: saveSettings, getAuditLog: getAuditLog,
   archiveEmptyBatches: archiveEmptyBatches, installTriggers: installTriggers
 };

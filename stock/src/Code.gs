@@ -27,8 +27,12 @@ const SH = {
   PARTS:    'Parts',
   CODES:    'Code_Master',
   TOOLS:    'Tools',
+  TOOLLOG:  'Tool_Log',
   BLADES:   'Blades',
   BLADELOG: 'Blade_Log',
+  LAMPS:    'Lamps',
+  LAMPLOG:  'Lamp_Log',
+  PHOTOS:   'Issue_Photos',
   BATCHES:  'Batches_FIFO',
   ISSUES:   'Issues',
   MOVES:    'Stock_Moves',
@@ -46,10 +50,13 @@ const PT = { PART:0, NAME:1, CAT:2, UNIT:3, LOC:4, COST:5, MIN:6, MAX:7,
              SUPPLIER:8, MACHINE:9, ACTIVE:10, IMAGE:11, MOQ:12, LEVEL:13, POS:14 };
 const CD = { LIST:0, KEY:1, EN:2, TH:3, CODE4:4 };
 const TL = { ID:0, NAME:1, QTY:2, UNIT:3, TEAM:4, HOLDER:5, DATE:6, PRICE:7,
-             STATUS:8, IMAGE:9, NOTE:10 };
+             STATUS:8, IMAGE:9, NOTE:10,
+             KIND:11, SPEC:12, SERIAL:13, CAL_LAST:14, CAL_DAYS:15, CAL_CERT:16 };
+const TG = { TS:0, ID:1, ACTION:2, WHO:3, RESULT:4, CERT:5, DUE:6, USER:7, NOTE:8 };
 const BL = { ID:0, SPEC:1, MACHINE:2, POS:3, STATUS:4, INSTALL:5, DAYS:6, SHARPEN:7,
              LAST:8, NOTE:9 };
 const BG = { TS:0, ID:1, ACTION:2, MACHINE:3, POS:4, DAYS:5, USER:6, NOTE:7 };
+const LP = { ID:0, MACHINE:1, POS:2, STATUS:3, BUY:4, INSTALL:5, DAYS:6, NOTE:7 };
 const B  = { ID:0, PART:1, RECEIVED:2, EXPIRY:3, QTY_IN:4, QTY_LEFT:5, COST:6, SUPPLIER:7, REF:8 };
 const IS = { TS:0, ID:1, TYPE:2, PART:3, NAME:4, QTY:5, COST:6, VALUE:7, BATCHES:8,
              MACHINE:9, JOB:10, REQUESTER:11, DEPT:12, NOTE:13, USER:14, REF:15 };
@@ -69,15 +76,20 @@ const US = { EMAIL:0, NAME:1, ROLE:2, ACTIVE:3, PIN:4, SALT:5, FAILED:6, LOCKED:
  * ทางออกฉุกเฉินเมื่อ ENG ทุกคนเข้าไม่ได้: รัน emergencyResetPin() จาก Apps Script editor ตรง ๆ (ดู Auth.gs)
  * (currentUser_() คืนสิทธิ์สูงสุดเมื่อรันจาก editor) — จึงไม่มีทางล็อกตัวเองออกถาวร
  */
-const RANK = { TECH: 1, LEAD: 2, ENG: 3 };
+/* บทบาทใช้ร่วมกับระบบแจ้งซ่อม (EngineerHub) ผ่านชีต Users: MT = ช่างซ่อมบำรุง · ADMIN/GM/DGM/DM = ผู้ดูแลระบบ/ผู้จัดการโรงงาน/รองผู้จัดการโรงงาน/ผู้จัดการแผนก
+   ระดับสูงสุดเท่า ENG — ไม่อยู่ในตารางนี้ = RANK 0 = ล็อกอินได้แต่ทำอะไรไม่ได้เลย */
+const RANK = { TECH: 1, MT: 1, LEAD: 2, ENG: 3, ADMIN: 3, GM: 3, DGM: 3, DM: 3 };
 
 const PT_LABELS = ['Part_No', 'Name', 'Category', 'Unit', 'Location', 'Cost',
                    'Min_Qty', 'Max_Qty', 'Supplier', 'Machine', 'Active', 'Image', 'MOQ', 'Level',
                    'Position'];
 const TL_LABELS = ['Tool_ID', 'Name', 'Qty', 'Unit', 'Team', 'Holder', 'Handover_Date', 'Price',
-                   'Status', 'Image', 'Note'];
+                   'Status', 'Image', 'Note',
+                   'Kind', 'Spec', 'Serial', 'Cal_Last', 'Cal_Days', 'Cal_Cert'];
 const BL_LABELS = ['Blade_ID', 'Spec', 'Machine', 'Position', 'Status', 'Install_Date',
                    'Days_Used_Total', 'Sharpen_Count', 'Last_Sharpen', 'Note'];
+const LP_LABELS = ['Lamp_ID', 'Machine', 'Position', 'Status', 'Purchase_Date', 'Install_Date',
+                   'Days_Used_Total', 'Note'];
 const B_LABELS  = ['Batch_ID', 'Part_No', 'Received', 'Expiry', 'Qty_In', 'Qty_Left',
                    'Unit_Cost', 'Supplier', 'Ref'];
 
@@ -107,6 +119,14 @@ function id_(prefix) {
 
 function ymd_(d)  { return d instanceof Date ? Utilities.formatDate(d, tz_(), 'yyyy-MM-dd') : (d ? String(d) : ''); }
 function ymdhm_(d){ return d instanceof Date ? Utilities.formatDate(d, tz_(), 'yyyy-MM-dd HH:mm') : ''; }
+
+/** yyyy-MM-dd ที่ "มีอยู่จริง" — new Date('2026-02-31') ใน V8 ไม่ล้ม แต่ปัดเป็น 3 มี.ค. เงียบ ๆ จึงต้องเทียบวัน/เดือนกลับ */
+function validYmd_(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+}
 
 function parseDate_(s) {
   if (s instanceof Date) return s;
@@ -265,12 +285,18 @@ const DEFAULTS = {
   ALERT_EMAILS:     '',      // คั่นด้วย comma; ว่าง = ส่งให้หัวหน้าช่างและวิศวกรทุกคน
   SLIP_WIDTH:       '80',    // ความกว้างใบเบิกที่พิมพ์ (mm): 58 หรือ 80
   SLIP_FOOTER:      'ผู้เบิก ....................   ผู้จ่ายของ ....................',
-  LOGO_URL:         ''      // ว่าง = ใช้โลโก้กลางที่ฝังในโค้ด · ใส่ลิงก์รูปเพื่อเปลี่ยน
+  LOGO_URL:         '',     // ว่าง = ใช้โลโก้กลางที่ฝังในโค้ด · ใส่ลิงก์รูปเพื่อเปลี่ยน
+  BLADE_HOURS_PER_DAY: '24',   // 2 กะ กะละ 12 ชม. = เดิน 24 ชม./วัน · เหลือกะเดียวเมื่อไหร่แก้เป็น 12
+  BLADE_MAX_HOURS:  '2000',    // ครบเท่านี้ = ถึงกำหนดเปลี่ยน · 0 = ปิดการเตือน
+  LAMP_HOURS_PER_DAY: '24',    // หลอด UV — เครื่อง UV 2 เปิดหลอดวันละกี่ชั่วโมง
+  ISSUE_PHOTO:      '0',       // 1 = ต้องถ่ายรูปผู้เบิกทุกครั้ง (เปิดหลังทดสอบกล้องผ่านแล้ว) · 0 = ไม่บังคับ
+  CAM_HAT:          '1',       // 1 = สุ่มหมวกตลกในกล้องถ่ายรูปผู้เบิก (ติดไปในรูปหลักฐานด้วย) · 0 = ปิด
+  ISSUE_PHOTO_KEEP_MONTHS: '12', // เก็บรูปในโฟลเดอร์ใช้งานกี่เดือน ก่อนย้ายไป "เก็บถาวร" (archiveIssuePhotos)
+  LAMP_MAX_HOURS:   '1000'     // อายุหลอดที่ตั้งไว้ (ชม.) · ค่าเริ่มต้นเป็นค่าสมมติ — แก้ตามสเปกหลอดจริง · 0 = ปิดการเตือน
 };
 
 function getSettings() {
-  const out = {};
-  Object.keys(DEFAULTS).forEach(function (k) { out[k] = DEFAULTS[k]; });
+  const out = Object.assign({}, DEFAULTS);
   const sh = ss_().getSheetByName(SH.SETTINGS);
   if (sh) {
     const rows = sh.getDataRange().getValues();
@@ -279,8 +305,12 @@ function getSettings() {
       if (k && rows[i][1] !== '') out[k] = String(rows[i][1]);
     }
   }
+  // ตัดสินใจโดยเจ้าของระบบ: ถ่ายรูปผู้เบิกทุกครั้ง ทุกเครื่อง — ค่าในชีต/หน้าตั้งค่าปิดไม่ได้
+  // เลิกบังคับ: เปลี่ยน FORCE_ISSUE_PHOTO เป็น false แล้ว deploy ใหม่
+  if (FORCE_ISSUE_PHOTO) out.ISSUE_PHOTO = '1';
   return out;
 }
+let FORCE_ISSUE_PHOTO = true;   // let ไม่ใช่ const: เทสสลับเป็น false เพื่อทดสอบโหมดไม่บังคับ
 
 function saveSettings(map) {
   requireRole_('ENG');
@@ -304,8 +334,6 @@ function saveSettings(map) {
   if (changes.length) logAudit_('UPDATE_SETTINGS', 'Settings', changes);
   return getSettings();
 }
-
-function myRole() { return currentUser_().role; }
 
 function requireRole_(min) {
   const role = currentUser_().role;
@@ -336,7 +364,7 @@ function saveUser(u) {
     const email = String(u.email || '').trim().toLowerCase();
     if (!email) throw new Error('ต้องมีอีเมล');
     const role = String(u.role || '').toUpperCase();
-    if (!RANK[role]) throw new Error('บทบาทต้องเป็น TECH (ช่าง) / LEAD (หัวหน้าช่าง) / ENG (วิศวกรปฏิบัติการ)');
+    if (!RANK[role]) throw new Error('บทบาทต้องเป็น TECH (ช่าง) / MT (ช่างซ่อมบำรุง) / LEAD (หัวหน้าช่าง) / ENG (วิศวกรปฏิบัติการ) / ADMIN (ผู้ดูแลระบบ) / GM (ผู้จัดการโรงงาน) / DGM (รองผู้จัดการโรงงาน) / DM (ผู้จัดการแผนก)');
     const sh = sheet_(SH.USERS);
     widen_(sh, 9);
     const rows = sh.getDataRange().getValues();
@@ -885,6 +913,81 @@ function buildCatalog_() {
            codes: getCodeMaster() };
 }
 
+/**
+ * ตรวจว่าทำไมแถวในชีต Parts ไม่ขึ้นในระบบ — รันเองจาก Apps Script editor (อ่านอย่างเดียว ไม่แก้ชีต ไม่ล้างแคช)
+ * ผลอยู่ใน Execution log และเป็นค่าที่คืนกลับ · ไม่อยู่ใน API ของหน้าเว็บ
+ * เรียกตรงจากหน้าเว็บไม่ได้: ปฏิเสธเมื่อผู้เรียกไม่ใช่เจ้าของสคริปต์ (ไม่ปล่อยรายการอะไหล่ให้ใครก็ได้)
+ */
+function diagnoseParts() {
+  const owner = Session.getEffectiveUser().getEmail();
+  if (!owner || Session.getActiveUser().getEmail() !== owner) {
+    throw new Error('รันได้เฉพาะเจ้าของสคริปต์จาก Apps Script editor');
+  }
+  const ss = ss_();
+  const pRows = sheet_(SH.PARTS).getDataRange().getValues();
+  const bRows = sheet_(SH.BATCHES).getDataRange().getValues();
+  const out = { file: ss.getName() + ' (' + ss.getId() + ')', rows: 0, shown: 0,
+                hidden: [], warn: [], header: [], orphans: [], dupes: findDupes_(pRows),
+                noBatch: 0, cache: '' };
+
+  for (let c = 0; c < PT_LABELS.length; c++) {
+    const h = String(pRows[0] && pRows[0][c] !== undefined ? pRows[0][c] : '').trim();
+    if (h.toLowerCase() !== PT_LABELS[c].toLowerCase()) {
+      out.header.push('คอลัมน์ ' + String.fromCharCode(65 + c) + ': ในชีตเป็น "' + h + '" ระบบคาดว่า "' + PT_LABELS[c] + '"');
+    }
+  }
+
+  const left = {};
+  for (let i = 1; i < bRows.length; i++) {
+    const p = String(bRows[i][B.PART]).trim();
+    if (p) left[p] = (left[p] || 0) + (Number(bRows[i][B.QTY_LEFT]) || 0);
+  }
+
+  const seen = {};
+  for (let i = 1; i < pRows.length; i++) {
+    const r = pRows[i], row = i + 1;
+    if (!r.some(function (v) { return String(v).trim() !== ''; })) continue;
+    out.rows++;
+    const part = String(r[PT.PART]).trim();
+    if (!part) { out.hidden.push('แถว ' + row + ': ไม่มี Part_No (ชื่อ "' + String(r[PT.NAME]).trim() + '")'); continue; }
+    if (r[PT.ACTIVE] === false) { out.hidden.push('แถว ' + row + ' ' + part + ': Active = FALSE (ช่องติ๊กไม่ได้ติ๊ก)'); continue; }
+    out.shown++;
+    seen[part] = true;
+    if (/[​-‍﻿]/.test(String(r[PT.PART]))) out.warn.push('แถว ' + row + ' ' + part + ': Part_No มีอักขระล่องหน — จับคู่กับ Batches ไม่ได้');
+    if (!String(r[PT.NAME]).trim()) out.warn.push('แถว ' + row + ' ' + part + ': ไม่มีชื่อ');
+    const act = r[PT.ACTIVE];
+    if (act !== true && String(act).trim() !== '') out.warn.push('แถว ' + row + ' ' + part + ': Active เป็น "' + act + '" ไม่ใช่ช่องติ๊ก — ระบบยังแสดงอยู่');
+    if (left[part] === undefined) out.noBatch++;
+  }
+
+  Object.keys(left).forEach(function (p) {
+    if (!seen[p]) out.orphans.push(p + ' (คงเหลือ ' + left[p] + ') — มีใน Batches แต่ไม่ขึ้นในระบบ');
+  });
+
+  try {
+    const hit = CacheService.getScriptCache().get(CATALOG_KEY);
+    if (!hit) out.cache = 'ไม่มีแคชค้าง';
+    else {
+      const n = JSON.parse(hit).parts.length;
+      out.cache = n === out.shown ? 'มีแคช จำนวนตรงกับชีต (' + n + ')'
+        : 'แคชเก่า: แคช ' + n + ' รายการ ชีตแสดงได้ ' + out.shown + ' — รัน clearCatalogCache()';
+    }
+  } catch (e) { out.cache = 'อ่านแคชไม่ได้: ' + e.message; }
+
+  const L = ['ไฟล์ที่สคริปต์ผูกอยู่: ' + out.file,
+             'แถวข้อมูลในชีต Parts: ' + out.rows + ' · ขึ้นในระบบ: ' + out.shown + ' · ถูกซ่อน: ' + out.hidden.length,
+             'แคช: ' + out.cache];
+  const add = function (title, list) { if (list.length) L.push('', title + ' (' + list.length + ')'); list.forEach(function (x) { L.push('  - ' + x); }); };
+  add('แถวที่ถูกซ่อน', out.hidden);
+  add('Batches ที่ไม่มีอะไหล่รองรับ', out.orphans);
+  add('หัวคอลัมน์ไม่ตรง — ตรวจว่ามีการแทรก/สลับคอลัมน์', out.header);
+  add('Part_No ซ้ำ', out.dupes);
+  add('ข้อควรระวัง', out.warn);
+  if (out.noBatch) L.push('', 'อะไหล่ที่ยังไม่มีแถวใน Batches (ยอดจึงเป็น 0): ' + out.noBatch);
+  Logger.log(L.join('\n'));
+  return out;
+}
+
 /** หนึ่ง round trip ตอนโหลดหน้า */
 function getBoot() {
   const me = refreshSession_();
@@ -928,6 +1031,7 @@ function issue(doc) {
 
     if (!machine) throw new Error('ต้องระบุเครื่องจักร / หน่วยงานที่เบิกไปใช้');
     if (cfg.REQUIRE_JOB_NO === '1' && !jobNo) throw new Error('ต้องระบุเลขที่ใบแจ้งซ่อม (Job No.)');
+    const photo = photoPlan_(cfg, doc, clientRef, me);       // ไม่มีรูป/รูปเก่าเกิน = ไม่เขียนอะไรเลย
 
     const pRows = sheet_(SH.PARTS).getDataRange().getValues();
     const info = {};
@@ -971,13 +1075,14 @@ function issue(doc) {
     moves.forEach(function (m) {
       logMove_('ISSUE', m.part, -m.qty, m.label, -m.cost, machine + (jobNo ? ' / ' + jobNo : ''), issueId);
     });
+    photoLink_(photo, issueId, clientRef, me);
     rememberDone_(clientRef, issueId, 'ISSUE');
     SpreadsheetApp.flush();
 
     const showCost = hasRole_('LEAD') || cfg.SHOW_COST_TO_TECH === '1';
     if (!showCost) out.forEach(function (o) { o.unitCost = 0; o.value = 0; });
     return { issueId: issueId, ts: ymdhm_(ts), machine: machine, jobNo: jobNo, dept: dept,
-             requester: requester, note: note, user: me.email, costHidden: !showCost,
+             requester: requester, note: note, user: me.email, costHidden: !showCost, photo: photo ? photo.mode : '',
              lines: out, total: showCost ? round2_(total) : 0 };
   });
 }
@@ -1008,8 +1113,10 @@ function getIssues(limit) {
     byId[id].value += Number(rows[i][IS.VALUE]) || 0;
   }
   const showCost = hasRole_('LEAD') || getSettings().SHOW_COST_TO_TECH === '1';
+  const photos = photoStatusMap_();
   return order.map(function (id) {
     byId[id].value = showCost ? round2_(byId[id].value) : 0;
+    byId[id].photo = photos[id] || '';
     return byId[id];
   });
 }
@@ -1031,6 +1138,7 @@ function findIssue(issueId) {
       head.machine = String(rows[i][IS.MACHINE] || ''); head.jobNo = String(rows[i][IS.JOB] || '');
       head.requester = String(rows[i][IS.REQUESTER] || ''); head.dept = String(rows[i][IS.DEPT] || '');
       head.user = String(rows[i][IS.USER] || '');
+      head.photo = photoStatusMap_()[issueId] || '';
     }
     const part = String(rows[i][IS.PART]).trim();
     if (!byPart[part]) {
@@ -1166,7 +1274,7 @@ function receive(doc) {
       logMove_('RECEIVE', m.part, m.qty, m.batchId, m.value,
                (doc.supplier || 'ผู้ขาย') + (invoice ? ' / ' + invoice : ''), grn);
     });
-    if (doc.poId) closePo_(doc.poId);
+    if (doc.poId) setPoStatus_(doc.poId, 'RECEIVED');
     rememberDone_(clientRef, grn, 'RECEIVE');
     SpreadsheetApp.flush();
     return { grn: grn, batches: batchRows.length, totalCost: round2_(totalCost) };
@@ -1214,8 +1322,6 @@ function cancelPO(poId) {
   setPoStatus_(poId, 'CANCELLED');
   return true;
 }
-
-function closePo_(poId) { setPoStatus_(poId, 'RECEIVED'); }
 
 function setPoStatus_(poId, status) {
   const sh = sheet_(SH.PO);
@@ -1318,6 +1424,27 @@ function scrap(lines, ref) {
  * ========================================================================== */
 
 /**
+ * ประวัติการแก้ข้อมูลของอะไหล่ชิ้นเดียวจาก Audit_Logs (ใหม่สุดก่อน) + ชื่อเก่าที่เคยใช้
+ * อ่านแค่ 5000 แถวท้าย (ตัดข้อมูลเก่าอยู่แล้วโดย backupAndTrim) · การเปลี่ยนรหัสอะไหล่ = อะไหล่ตัวใหม่ ประวัติไม่ตามไป
+ */
+function partHistory_(partNo, currentName) {
+  const out = { rows: [], prevNames: [] };
+  const sh = ss_().getSheetByName(SH.AUDIT);
+  if (!sh || sh.getLastRow() < 2) return out;
+  const n = Math.min(sh.getLastRow() - 1, 5000);
+  const rows = sh.getRange(sh.getLastRow() - n + 1, 1, n, 7).getValues();
+  const keep = { UPDATE_PART: 1, CREATE_PART: 1, ARCHIVE_PART: 1 };
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (String(r[3]).trim() !== partNo || !keep[String(r[2])]) continue;
+    const field = String(r[4]), from = cellText_(r[5]), to = cellText_(r[6]);
+    if (out.rows.length < 60) out.rows.push({ ts: ymdhm_(r[0]), user: String(r[1]), action: String(r[2]), field: field, from: from, to: to });
+    if (field === 'Name' && from && from !== currentName && out.prevNames.indexOf(from) < 0) out.prevNames.push(from);
+  }
+  return out;
+}
+
+/**
  * บัตรสต๊อกของอะไหล่หนึ่งตัว: ยกมา → รับ/จ่ายทีละรายการ → คงเหลือวิ่ง
  * อ่านจาก Stock_Moves ซึ่งบันทึกทุกการเคลื่อนไหวไว้หมดแล้ว ไม่ต้องมีตารางใหม่
  *
@@ -1363,7 +1490,12 @@ function getStockCard(partNo, fromStr, toStr) {
   });
 
   const onHand = p ? p.stock : 0;
+  /* ประวัติเป็นของเสริม: อ่านพลาด (ชีตถูกแก้หัวคอลัมน์ ฯลฯ) ต้องไม่ทำให้บัตรสต๊อกทั้งใบเปิดไม่ได้ */
+  let hist = { rows: [], prevNames: [] };
+  try { hist = partHistory_(partNo, p ? p.name : ''); } catch (e) { Logger.log('partHistory_: ' + e.message); }
   return {
+    /* ชื่อเก่าที่เคยใช้: ทุกคนเห็น (ช่วยให้จำของชิ้นเดิมได้) · ประวัติการแก้ไขเต็ม (ใคร/เมื่อไร/ค่าเดิม): หัวหน้าช่างขึ้นไป */
+    prevNames: hist.prevNames, history: hasRole_('LEAD') ? hist.rows : null,
     part: partNo, name: p ? p.name : '(ไม่พบในตารางอะไหล่)', unit: p ? p.unit : '',
     location: p ? p.location : '', min: p ? p.min : 0, max: p ? p.max : 0, moq: p ? p.moq : 0,
     image: p ? p.image : '', machine: p ? p.machine : '', level: p ? p.level : '',
@@ -1477,6 +1609,43 @@ function getReport(fromStr, toStr) {
  * ========================================================================== */
 
 const TOOL_STATUS = ['ใช้งาน', 'ชำรุด', 'ส่งซ่อม', 'สูญหาย', 'ปลดระวาง'];
+const TOOL_KIND_GEN = 'ทั่วไป', TOOL_KIND_GAUGE = 'เครื่องมือวัด';
+const TOOL_CAL_RESULTS = ['ผ่าน', 'ปรับแก้แล้วผ่าน', 'ไม่ผ่าน'];
+const TOOL_SOON_DAYS = 30;            // เหลือไม่เกินนี้ = ใกล้ครบกำหนดสอบเทียบ
+
+/**
+ * สถานะสอบเทียบ — คำนวณจากวันสอบเทียบล่าสุด + รอบ (วัน) ไม่เก็บ "วันครบกำหนด" เป็นคอลัมน์
+ * เพราะคอลัมน์ที่คำนวณได้จะเก่าทันทีที่ใครแก้รอบโดยไม่แก้วัน
+ * state: na (ไม่ใช่เครื่องมือวัด) · unset (ยังไม่มีวัน/รอบ) · ok · soon · overdue
+ * วันที่เป็น yyyy-MM-dd ล้วน เทียบด้วยตัวเลขวัน ไม่ผ่านเขตเวลา
+ */
+function toolCal_(kind, last, days, todayYmd) {
+  if (kind !== TOOL_KIND_GAUGE) return { state: 'na', due: '', left: null };
+  const dn = function (s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ''));
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : NaN;
+  };
+  const l = dn(last), t = dn(todayYmd), n = Math.floor(Number(days));
+  if (isNaN(l) || !(n > 0)) return { state: 'unset', due: '', left: null };
+  const dueN = l + n, left = dueN - t;
+  const d = new Date(dueN * 864e5);
+  const due = d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' +
+              String(d.getUTCDate()).padStart(2, '0');
+  return { state: left < 0 ? 'overdue' : left <= TOOL_SOON_DAYS ? 'soon' : 'ok', due: due, left: left };
+}
+
+/** ใครถือเครื่องมืออยู่ตอนนี้ = เหตุการณ์ล่าสุดของแต่ละชิ้นเป็น "ยืม" (ไม่เก็บเป็นคอลัมน์ ไม่มีวันเพี้ยน) */
+function toolBorrowers_() {
+  const sh = ss_().getSheetByName(SH.TOOLLOG), out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  const rows = sh.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    const id = String(rows[i][TG.ID] || '').trim(), a = rows[i][TG.ACTION];
+    if (a === 'ยืม') out[id] = { who: String(rows[i][TG.WHO] || ''), since: ymdhm_(rows[i][TG.TS]) };
+    else if (a === 'คืน') delete out[id];
+  }
+  return out;
+}
 
 function getTools() {
   requireRole_('TECH');
@@ -1484,16 +1653,24 @@ function getTools() {
   if (!sh || sh.getLastRow() < 2) return [];
   const rows = sh.getDataRange().getValues();
   const showCost = hasRole_('LEAD');
-  const out = [];
+  const out = [], borrowed = toolBorrowers_(), todayYmd = ymd_(new Date());
   for (let i = 1; i < rows.length; i++) {
     const id = String(rows[i][TL.ID] || '').trim();
     if (!id) continue;
+    // ชีตจากเวอร์ชันก่อนมีแค่ 11 คอลัมน์ — ช่องที่เพิ่มมาอ่านเป็นว่าง ไม่พัง
+    const kind = rows[i][TL.KIND] === TOOL_KIND_GAUGE ? TOOL_KIND_GAUGE : TOOL_KIND_GEN;
+    const calLast = ymd_(rows[i][TL.CAL_LAST]), calDays = Number(rows[i][TL.CAL_DAYS]) || 0;
+    const cal = toolCal_(kind, calLast, calDays, todayYmd), b = borrowed[id];
     out.push({ id: id, name: String(rows[i][TL.NAME] || ''), qty: Number(rows[i][TL.QTY]) || 0,
                unit: String(rows[i][TL.UNIT] || 'ชิ้น'), team: String(rows[i][TL.TEAM] || ''),
                holder: String(rows[i][TL.HOLDER] || ''), date: ymd_(rows[i][TL.DATE]),
                price: showCost ? (Number(rows[i][TL.PRICE]) || 0) : 0,
                status: String(rows[i][TL.STATUS] || 'ใช้งาน'),
-               image: String(rows[i][TL.IMAGE] || ''), note: String(rows[i][TL.NOTE] || '') });
+               image: String(rows[i][TL.IMAGE] || ''), note: String(rows[i][TL.NOTE] || ''),
+               kind: kind, spec: String(rows[i][TL.SPEC] || ''), serial: String(rows[i][TL.SERIAL] || ''),
+               calLast: calLast, calDays: calDays, calCert: String(rows[i][TL.CAL_CERT] || ''),
+               calState: cal.state, calDue: cal.due, calLeft: cal.left,
+               borrower: b ? b.who : '', borrowedAt: b ? b.since : '' });
   }
   out.sort(function (a, b) { return a.team.localeCompare(b.team, 'th') || a.name.localeCompare(b.name, 'th'); });
   return out;
@@ -1507,6 +1684,10 @@ function saveTool(t) {
     const status = String(t.status || 'ใช้งาน').trim();
     if (TOOL_STATUS.indexOf(status) < 0) throw new Error('สถานะต้องเป็น: ' + TOOL_STATUS.join(' / '));
     if (Number(t.qty) < 0 || Number(t.price) < 0) throw new Error('จำนวนและราคาติดลบไม่ได้');
+    const kind = String(t.kind || TOOL_KIND_GEN).trim();
+    if (kind !== TOOL_KIND_GEN && kind !== TOOL_KIND_GAUGE) throw new Error('ประเภทต้องเป็น: ' + TOOL_KIND_GEN + ' / ' + TOOL_KIND_GAUGE);
+    const calDays = Math.floor(Number(t.calDays) || 0);
+    if (calDays < 0) throw new Error('รอบสอบเทียบติดลบไม่ได้');
 
     const sh = sheet_(SH.TOOLS);
     const rows = sh.getDataRange().getValues();
@@ -1521,10 +1702,16 @@ function saveTool(t) {
     }
     const row = [id, String(t.name).trim(), Number(t.qty) || 1, String(t.unit || 'ชิ้น'),
                  String(t.team || ''), String(t.holder || ''), parseDate_(t.date),
-                 Number(t.price) || 0, status, String(t.image || '').trim(), String(t.note || '')];
+                 Number(t.price) || 0, status, String(t.image || '').trim(), String(t.note || ''),
+                 kind, String(t.spec || '').trim(), String(t.serial || '').trim(),
+                 parseDate_(t.calLast), calDays, String(t.calCert || '').trim()];
     widen_(sh, row.length);
     for (let i = 1; i < rows.length; i++) {
       if (String(rows[i][TL.ID]).trim() === id) {
+        // วันสอบเทียบล่าสุด + เลขใบรับรอง แก้ผ่านปุ่ม "สอบเทียบ" เท่านั้น (ลง Tool_Log ด้วย)
+        // ฟอร์มแก้ข้อมูลเปิดค้างไว้นาน ๆ แล้วบันทึกทับ = ลบผลสอบเทียบที่เพิ่งลงไป
+        row[TL.CAL_LAST] = rows[i][TL.CAL_LAST] === undefined ? '' : rows[i][TL.CAL_LAST];
+        row[TL.CAL_CERT] = rows[i][TL.CAL_CERT] === undefined ? '' : rows[i][TL.CAL_CERT];
         sh.getRange(i + 1, 1, 1, row.length).setValues([row]);
         logAudit_('UPDATE_TOOL', id, rowDiff_(rows[i], row, TL_LABELS));
         return getTools();
@@ -1534,6 +1721,105 @@ function saveTool(t) {
     logAudit_('CREATE_TOOL', id, [['Name', '', row[TL.NAME]], ['Holder', '', row[TL.HOLDER]]]);
     return getTools();
   });
+}
+
+const TOOLLOG_HEAD = ['Timestamp', 'Tool_ID', 'Action', 'Who', 'Result', 'Cert', 'Due', 'User', 'Note'];
+
+/** สร้างชีตเองถ้ายังไม่มี — ระบบที่ใช้อยู่แล้วไม่ต้องรัน setup() ก่อนจะยืม/คืน/สอบเทียบครั้งแรก (แบบเดียวกับ Ref_Log) */
+function toolLogSheet_() {
+  const ss = ss_();
+  let sh = ss.getSheetByName(SH.TOOLLOG);
+  if (!sh) {
+    sh = ss.insertSheet(SH.TOOLLOG);
+    sh.getRange(1, 1, 1, TOOLLOG_HEAD.length).setValues([TOOLLOG_HEAD])
+      .setFontWeight('bold').setBackground('#f1f5f9');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function logTool_(id, action, who, result, cert, due, note) {
+  appendRows_(toolLogSheet_(),
+    [[new Date(), id, action, who, result, cert, due, user_(), note]]);
+}
+
+/**
+ * เหตุการณ์ของเครื่องมือชิ้นเดียว — กติกาอยู่ที่นี่ที่เดียว
+ * @param {string} action CHECKOUT (ยืม) | RETURN (คืน) | CALIBRATE (สอบเทียบ — หัวหน้าช่างขึ้นไป)
+ * @param {{note, date, result, cert, days}} data
+ *
+ * ยืมไม่ได้ถ้าเป็นเครื่องมือวัดที่เลยกำหนดสอบเทียบหรือยังไม่มีข้อมูลสอบเทียบ — ค่าที่วัดด้วย
+ * ของที่ไม่รู้ว่าเที่ยงไหมคือหลักฐานที่ออดิทไม่รับ ผู้ยืมคือชื่อของคนที่ล็อกอินอยู่เสมอ
+ * ลง log ก่อนแก้แถวเครื่องมือ: ถ้าตายคั่นกลาง ประวัติไม่หาย (ลองกดซ้ำได้ ผลคือแถว log ซ้ำ ไม่ใช่ข้อมูลหาย)
+ */
+function toolAction(toolId, action, data) {
+  requireRole_(action === 'CALIBRATE' ? 'LEAD' : 'TECH');
+  data = data || {};
+  return lock_(function () {
+    const sh = sheet_(SH.TOOLS), rows = sh.getDataRange().getValues();
+    const id = String(toolId || '').trim();
+    let at = -1;
+    for (let i = 1; i < rows.length; i++) if (String(rows[i][TL.ID]).trim() === id) { at = i; break; }
+    if (at < 0) throw new Error('ไม่พบเครื่องมือ ' + id);
+    const row = rows[at], name = String(row[TL.NAME] || id), note = String(data.note || '');
+    const kind = row[TL.KIND] === TOOL_KIND_GAUGE ? TOOL_KIND_GAUGE : TOOL_KIND_GEN;
+    const status = String(row[TL.STATUS] || 'ใช้งาน');
+    const todayYmd = ymd_(new Date()), borrower = toolBorrowers_()[id];
+
+    if (action === 'CHECKOUT') {
+      if (status !== 'ใช้งาน') throw new Error(name + ' ยืมไม่ได้ — สถานะ ' + status);
+      if (borrower) throw new Error(name + ' ยืมอยู่กับ ' + borrower.who + ' (ตั้งแต่ ' + borrower.since + ')');
+      const cal = toolCal_(kind, ymd_(row[TL.CAL_LAST]), row[TL.CAL_DAYS], todayYmd);
+      if (cal.state === 'overdue') throw new Error(name + ' เลยกำหนดสอบเทียบ (ครบ ' + cal.due + ') — แจ้งหัวหน้าช่างให้สอบเทียบก่อนใช้');
+      if (cal.state === 'unset') throw new Error(name + ' ยังไม่มีข้อมูลสอบเทียบ — แจ้งหัวหน้าช่างให้บันทึกก่อนใช้');
+      logTool_(id, 'ยืม', currentUser_().name || user_(), '', '', '', note);
+    } else if (action === 'RETURN') {
+      if (!borrower) throw new Error(name + ' ไม่ได้ถูกยืมอยู่');
+      logTool_(id, 'คืน', borrower.who, '', '', '', note);       // บันทึกชื่อคนยืมเดิม ไม่ใช่คนที่กดคืน (user ในแถวคือคนกด)
+    } else if (action === 'CALIBRATE') {
+      if (kind !== TOOL_KIND_GAUGE) throw new Error(name + ' ไม่ใช่เครื่องมือวัด — แก้ประเภทเป็น "เครื่องมือวัด" ก่อน');
+      const result = String(data.result || '');
+      if (TOOL_CAL_RESULTS.indexOf(result) < 0) throw new Error('ผลสอบเทียบต้องเป็น: ' + TOOL_CAL_RESULTS.join(' / '));
+      const date = String(data.date || todayYmd);
+      if (!validYmd_(date)) throw new Error('วันที่สอบเทียบไม่ถูกต้อง');
+      if (date > todayYmd) throw new Error('วันที่สอบเทียบเป็นอนาคตไม่ได้ — จะซ่อนสถานะเลยกำหนด');
+      const days = Math.floor(Number(data.days) || Number(row[TL.CAL_DAYS]) || 0);
+      const pass = result !== 'ไม่ผ่าน';
+      if (pass && !(days > 0)) throw new Error('ใส่รอบสอบเทียบ (วัน) ด้วย เช่น 365');
+      const cert = String(data.cert || '').trim();
+      const due = pass ? toolCal_(kind, date, days, todayYmd).due : '';
+
+      logTool_(id, 'สอบเทียบ', '', result, cert, due, note);
+      const old = row.slice();
+      widen_(sh, TL_LABELS.length);
+      if (pass) { row[TL.CAL_LAST] = parseDate_(date); row[TL.CAL_DAYS] = days; row[TL.CAL_CERT] = cert; }
+      else row[TL.STATUS] = 'ชำรุด';                          // วัดค่าเพี้ยนเกินเกณฑ์ = ห้ามใช้จนกว่าจะซ่อม/สอบเทียบใหม่
+      const out = [];                                          // ชีตเก่าแถวสั้นกว่า 17 ช่อง — ห้ามส่ง undefined ให้ setValues
+      for (let k = 0; k < TL_LABELS.length; k++) out.push(row[k] === undefined ? '' : row[k]);
+      sh.getRange(at + 1, 1, 1, TL_LABELS.length).setValues([out]);
+      logAudit_('CALIBRATE_TOOL', id, rowDiff_(old, row, TL_LABELS));
+    } else {
+      throw new Error('ไม่รู้จักการกระทำ ' + action);
+    }
+    return getTools();
+  });
+}
+
+/** ประวัติเครื่องมือชิ้นเดียว (ยืม/คืน/สอบเทียบ) ใหม่สุดก่อน */
+function getToolLog(toolId, limit) {
+  requireRole_('TECH');
+  const sh = ss_().getSheetByName(SH.TOOLLOG);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const want = String(toolId || '').trim(), rows = sh.getDataRange().getValues(), out = [];
+  for (let i = rows.length - 1; i >= 1; i--) {
+    if (want && String(rows[i][TG.ID]).trim() !== want) continue;
+    out.push({ ts: ymdhm_(rows[i][TG.TS]), id: String(rows[i][TG.ID]), action: String(rows[i][TG.ACTION]),
+               who: String(rows[i][TG.WHO] || ''), result: String(rows[i][TG.RESULT] || ''),
+               cert: String(rows[i][TG.CERT] || ''), due: ymd_(rows[i][TG.DUE]),
+               user: String(rows[i][TG.USER] || ''), note: String(rows[i][TG.NOTE] || '') });
+    if (out.length >= (limit || 60)) break;
+  }
+  return out;
 }
 
 /* ========================================================================== *
@@ -1562,18 +1848,30 @@ function getBlades() {
   const rows = sh.getDataRange().getValues();
   const today = new Date();
   const out = [], counts = {};
+
+  /* ชั่วโมงนับจาก "ติดตั้งครั้งล่าสุด" เท่านั้น ไม่ใช่อายุรวมทั้งใบ —
+     ครบเกณฑ์แล้วถอดไปลับคม ติดกลับมาเริ่มนับใหม่ ซึ่งตรงกับรอบการเปลี่ยนจริง
+     (ข้อมูลจริงมีใบที่สะสมมา 1,798 วัน ถ้าใช้อายุรวมทุกใบจะเกินเกณฑ์หมดตั้งแต่วันแรก) */
+  const cfg = getSettings();
+  const hoursPerDay = Number(cfg.BLADE_HOURS_PER_DAY) || 24;
+  const maxHours = Number(cfg.BLADE_MAX_HOURS) || 0;
   for (let i = 1; i < rows.length; i++) {
     const id = String(rows[i][BL.ID] || '').trim();
     if (!id) continue;
     const install = rows[i][BL.INSTALL] instanceof Date ? rows[i][BL.INSTALL] : null;
     const status = String(rows[i][BL.STATUS] || BLADE_SPARE).trim();
     const running = status === BLADE_USE && install ? daysBetween_(install, today) : 0;
+    const onDuty = status === BLADE_USE;
+    const hours = onDuty && install ? running * hoursPerDay : null;
     counts[status] = (counts[status] || 0) + 1;
     out.push({ id: id, spec: String(rows[i][BL.SPEC] || ''), machine: String(rows[i][BL.MACHINE] || ''),
                position: String(rows[i][BL.POS] || ''), status: status,
                install: ymd_(install), runningDays: running,
                days: (Number(rows[i][BL.DAYS]) || 0) + running,
                sharpen: Number(rows[i][BL.SHARPEN]) || 0, last: ymd_(rows[i][BL.LAST]),
+               hours: hours, maxHours: maxHours, hoursPerDay: hoursPerDay,   // หน้ามอนิเตอร์แปลงชั่วโมงเป็น "ครบกี่วัน" ด้วยตัวเลขชุดเดียวกับที่คำนวณ pct
+               pct: (hours !== null && maxHours > 0) ? Math.round(hours / maxHours * 100) : null,
+               noInstallDate: onDuty && !install,        // ติดตั้งอยู่แต่ไม่รู้ว่าตั้งแต่เมื่อไหร่
                note: String(rows[i][BL.NOTE] || '') });
   }
   out.sort(function (a, b) {
@@ -1717,6 +2015,210 @@ function getBladeLog(bladeId, limit) {
                action: String(rows[i][BG.ACTION]), machine: String(rows[i][BG.MACHINE] || ''),
                position: String(rows[i][BG.POS] || ''), days: Number(rows[i][BG.DAYS]) || 0,
                user: String(rows[i][BG.USER] || ''), note: String(rows[i][BG.NOTE] || '') });
+    if (out.length >= (limit || 60)) break;
+  }
+  return out;
+}
+
+/* ========================================================================== *
+ *  9.5 หลอด UV (เครื่อง UV 2) — ลงทะเบียนตอนซื้อ → ติดตั้ง → ถอด/หมดอายุ
+ *
+ *  แท็กหลอด = UV-L-yymmdd-NN : yymmdd คือ "วันที่ซื้อ" NN คือลำดับของหลอดที่ซื้อวันเดียวกัน
+ *  ไม่เกี่ยวกับรหัสอะไหล่ในชีต Parts — เป็นแค่ป้ายบอกว่าหลอดดวงนี้ซื้อเมื่อไหร่
+ *
+ *  ต่างจากใบมีดตรงที่ "อายุหลอดสะสมข้ามการติดตั้ง" — ถอดออกมาพักแล้วติดกลับ อายุที่ใช้ไปแล้วไม่หาย
+ *  (ใบมีดถูกลับคมแล้วเริ่มนับใหม่ หลอดไม่มีการลับ) ชั่วโมง = (วันที่ใช้รวม + วันที่ติดตั้งอยู่ตอนนี้) × ชม./วัน
+ * ========================================================================== */
+
+const LAMP_SPARE = 'สำรอง', LAMP_USE = 'ติดตั้งอยู่', LAMP_DONE = 'หมดอายุ';
+const LAMP_STATUS = [LAMP_USE, LAMP_SPARE, LAMP_DONE];      // ลำดับที่เรียงในรายการ
+const LAMP_PREFIX = 'UV-L';
+const LAMP_MAX_BATCH = 50;                                   // ลงทะเบียนครั้งละไม่เกินนี้ กันนิ้วลื่นพิมพ์ 500
+const LAMPLOG_HEAD = ['Timestamp', 'Lamp_ID', 'Action', 'Machine', 'Position', 'Days', 'User', 'Note'];   // เหมือน Blade_Log จึงอ่านด้วย BG ได้
+
+/** สร้างชีตเองถ้ายังไม่มี — ระบบที่ใช้อยู่แล้วไม่ต้องรัน setup() ใหม่ก่อนลงทะเบียนหลอดแรก (แบบเดียวกับ Tool_Log) */
+function lampSheet_(name, head) {
+  const ss = ss_();
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#f1f5f9');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** UV-L-261126-01 — ymd = yyyy-MM-dd วันที่ซื้อ · n เริ่มที่ 1 (เกิน 99 ก็ยาวขึ้นเองเป็น 3 หลัก) */
+function lampCode_(ymd, n) {
+  return LAMP_PREFIX + '-' + ymd.slice(2, 4) + ymd.slice(5, 7) + ymd.slice(8, 10) + '-' + String(n).padStart(2, '0');
+}
+
+function logLamp_(rows) {
+  appendRows_(lampSheet_(SH.LAMPLOG, LAMPLOG_HEAD),
+    rows.map(function (r) { return [new Date(), r[0], r[1], r[2], r[3], r[4], user_(), r[5]]; }));
+}
+
+function getLamps() {
+  requireRole_('TECH');
+  const sh = ss_().getSheetByName(SH.LAMPS);
+  if (!sh || sh.getLastRow() < 2) return { lamps: [], counts: {} };
+  const rows = sh.getDataRange().getValues();
+  const cfg = getSettings(), today = new Date();
+  const hoursPerDay = Number(cfg.LAMP_HOURS_PER_DAY) || 24;
+  const maxHours = Number(cfg.LAMP_MAX_HOURS) || 0;
+  const out = [], counts = {};
+  for (let i = 1; i < rows.length; i++) {
+    const id = String(rows[i][LP.ID] || '').trim();
+    if (!id) continue;
+    const status = String(rows[i][LP.STATUS] || LAMP_SPARE).trim();
+    const install = rows[i][LP.INSTALL] instanceof Date ? rows[i][LP.INSTALL] : null;
+    const onDuty = status === LAMP_USE;
+    const running = onDuty && install ? daysBetween_(install, today) : 0;
+    const total = (Number(rows[i][LP.DAYS]) || 0) + running;
+    const hours = onDuty && install ? total * hoursPerDay : null;
+    counts[status] = (counts[status] || 0) + 1;
+    out.push({ kind: 'lamp', id: id, spec: '', machine: String(rows[i][LP.MACHINE] || ''),
+               position: String(rows[i][LP.POS] || ''), status: status,
+               buy: ymd_(rows[i][LP.BUY]), install: ymd_(install),
+               runningDays: running, days: total,
+               hours: hours, maxHours: maxHours, hoursPerDay: hoursPerDay,
+               pct: (hours !== null && maxHours > 0) ? Math.round(hours / maxHours * 100) : null,
+               noInstallDate: onDuty && !install,
+               note: String(rows[i][LP.NOTE] || '') });
+  }
+  out.sort(function (a, b) {
+    return LAMP_STATUS.indexOf(a.status) - LAMP_STATUS.indexOf(b.status) ||
+           (b.pct || 0) - (a.pct || 0) || a.id.localeCompare(b.id);
+  });
+  return { lamps: out, counts: counts };
+}
+
+/**
+ * ลงทะเบียนหลอดที่เพิ่งซื้อ — ออกรหัสให้ครบทั้งล็อต (วันที่ซื้อเดียวกัน เลขต่อจากที่เคยออกไว้)
+ * @param {{buyDate: string, qty: number, note: string, ref: string}} data  buyDate ว่าง = วันนี้ · อนาคตไม่ได้
+ * ออกเลขใน lock เดียวกับที่เขียนแถว สองคนลงทะเบียนวันเดียวกันพร้อมกันจึงไม่ได้เลขซ้ำ
+ */
+function registerLamps(data) {
+  requireRole_('LEAD');
+  data = data || {};
+  return lock_(function () {
+    const already = doneBefore_(data.ref);
+    if (already) { const r = getLamps(); r.duplicate = true; r.created = String(already).split(','); return r; }
+
+    const todayYmd = ymd_(new Date());
+    const buy = String(data.buyDate || todayYmd).trim();
+    if (!/^20\d{2}-/.test(buy) || !validYmd_(buy)) throw new Error('วันที่ซื้อไม่ถูกต้อง');
+    if (buy > todayYmd) throw new Error('วันที่ซื้อเป็นอนาคตไม่ได้');
+    const qty = Math.floor(Number(data.qty) || 1);
+    if (qty < 1 || qty > LAMP_MAX_BATCH) throw new Error('จำนวนหลอดต้องอยู่ระหว่าง 1–' + LAMP_MAX_BATCH);
+    const note = String(data.note || '').trim();
+
+    const sh = lampSheet_(SH.LAMPS, LP_LABELS);
+    const stem = lampCode_(buy, 0).slice(0, -2);                    // "UV-L-261126-"
+    let max = 0;
+    sh.getDataRange().getValues().forEach(function (r, i) {
+      const id = String(r[LP.ID] || '').trim();
+      const m = i && id.indexOf(stem) === 0 ? /-(\d+)$/.exec(id) : null;
+      if (m && Number(m[1]) > max) max = Number(m[1]);
+    });
+
+    const ids = [], rows = [];
+    for (let k = 1; k <= qty; k++) {
+      const id = lampCode_(buy, max + k);
+      ids.push(id);
+      rows.push([id, '', '', LAMP_SPARE, parseDate_(buy), '', 0, note]);
+    }
+    appendRows_(sh, rows);
+    logLamp_(ids.map(function (id) { return [id, 'รับเข้า (ซื้อ ' + buy + ')', '', '', 0, note]; }));
+    logAudit_('CREATE_LAMP', ids[0] + (qty > 1 ? ' … ' + ids[qty - 1] : ''), [['จำนวน', '', qty], ['วันที่ซื้อ', '', buy]]);
+    rememberDone_(data.ref, ids.join(','), 'LAMP');
+    SpreadsheetApp.flush();
+    const r = getLamps();
+    r.created = ids;
+    return r;
+  });
+}
+
+/**
+ * เหตุการณ์เดียวที่เปลี่ยนสถานะหลอด — state machine อยู่ที่นี่ที่เดียว
+ * @param {string} action INSTALL (สำรอง→ติดตั้ง) | REMOVE (ถอดกลับเป็นสำรอง) | RETIRE (หมดอายุ — ไม่ย้อนกลับ)
+ * @param {{machine,position,note,ref}} data
+ */
+function lampAction(lampId, action, data) {
+  requireRole_('TECH');
+  data = data || {};
+  return lock_(function () {
+    const already = doneBefore_(data.ref);
+    if (already) return { duplicate: true, lampId: already };
+
+    const id = String(lampId || '').trim();
+    const sh = lampSheet_(SH.LAMPS, LP_LABELS);
+    const rows = sh.getDataRange().getValues();
+    let at = -1;
+    for (let i = 1; i < rows.length; i++) if (String(rows[i][LP.ID]).trim() === id) { at = i; break; }
+    if (at < 0) throw new Error('ไม่พบหลอด: ' + id);
+
+    const row = rows[at];
+    const status = String(row[LP.STATUS] || LAMP_SPARE).trim();
+    const install = row[LP.INSTALL] instanceof Date ? row[LP.INSTALL] : null;
+    const today = new Date();
+    const note = String(data.note || '');
+    const was = { machine: String(row[LP.MACHINE] || ''), position: String(row[LP.POS] || '') };
+    let machine = String(data.machine || '').trim(), position = String(data.position || '').trim();
+    let days = 0, label = '';
+
+    if (action === 'INSTALL') {
+      if (status !== LAMP_SPARE) throw new Error('ติดตั้งได้เฉพาะหลอดที่สถานะ "' + LAMP_SPARE + '" (ตอนนี้ ' + status + ')');
+      if (!machine || !position) throw new Error('ต้องระบุเครื่องและตำแหน่งติดตั้ง');
+      // หนึ่งตำแหน่งมีหลอดได้ดวงเดียว — ถอดดวงเดิมก่อน ไม่ใช่ทับลงไปเงียบ ๆ
+      for (let i = 1; i < rows.length; i++) {
+        if (i !== at && String(rows[i][LP.STATUS]).trim() === LAMP_USE &&
+            String(rows[i][LP.MACHINE]).trim() === machine && String(rows[i][LP.POS]).trim() === position) {
+          throw new Error('ตำแหน่ง ' + machine + ' / ' + position + ' มีหลอด ' + String(rows[i][LP.ID]) + ' ติดตั้งอยู่ — ถอดดวงนั้นออกก่อน');
+        }
+      }
+      row[LP.STATUS] = LAMP_USE; row[LP.MACHINE] = machine; row[LP.POS] = position; row[LP.INSTALL] = today;
+      label = 'ติดตั้ง';
+
+    } else if (action === 'REMOVE' || action === 'RETIRE') {
+      if (action === 'REMOVE' && status !== LAMP_USE) throw new Error('ถอดได้เฉพาะหลอดที่ติดตั้งอยู่ (ตอนนี้ ' + status + ')');
+      if (action === 'RETIRE' && status === LAMP_DONE) throw new Error('หลอดนี้หมดอายุไปแล้ว');
+      if (status === LAMP_USE) {                                  // บวกวันที่ใช้จริงเข้าอายุสะสมก่อนถอด
+        days = daysBetween_(install, today);
+        row[LP.DAYS] = (Number(row[LP.DAYS]) || 0) + days;
+      }
+      machine = was.machine; position = was.position;             // log ว่าถอดจากไหน
+      row[LP.MACHINE] = ''; row[LP.POS] = ''; row[LP.INSTALL] = '';
+      row[LP.STATUS] = action === 'REMOVE' ? LAMP_SPARE : LAMP_DONE;
+      label = action === 'REMOVE' ? 'ถอดออก' : 'หมดอายุ / เลิกใช้';
+
+    } else {
+      throw new Error('ไม่รู้จักคำสั่ง: ' + action);
+    }
+
+    widen_(sh, LP_LABELS.length);
+    const out = [];
+    for (let k = 0; k < LP_LABELS.length; k++) out.push(row[k] === undefined ? '' : row[k]);
+    sh.getRange(at + 1, 1, 1, LP_LABELS.length).setValues([out]);
+    logLamp_([[id, label, machine, position, days, note]]);
+    rememberDone_(data.ref, id, 'LAMP');
+    SpreadsheetApp.flush();
+    return { lampId: id, status: row[LP.STATUS], days: days, action: label };
+  });
+}
+
+/** ประวัติของหลอดดวงเดียว (หรือทั้งหมดถ้าไม่ระบุรหัส) ใหม่สุดก่อน */
+function getLampLog(lampId, limit) {
+  requireRole_('TECH');
+  const sh = ss_().getSheetByName(SH.LAMPLOG);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const want = String(lampId || '').trim(), rows = sh.getDataRange().getValues(), out = [];
+  for (let i = rows.length - 1; i >= 1; i--) {
+    if (want && String(rows[i][BG.ID]).trim() !== want) continue;
+    out.push({ ts: ymdhm_(rows[i][BG.TS]), id: String(rows[i][BG.ID]), action: String(rows[i][BG.ACTION]),
+               machine: String(rows[i][BG.MACHINE] || ''), position: String(rows[i][BG.POS] || ''),
+               days: Number(rows[i][BG.DAYS]) || 0, user: String(rows[i][BG.USER] || ''),
+               note: String(rows[i][BG.NOTE] || '') });
     if (out.length >= (limit || 60)) break;
   }
   return out;
@@ -1978,11 +2480,27 @@ function storageSnapshot_() {
  *  WEB APP ENTRY
  * ========================================================================== */
 
-function doGet() {
-  return HtmlService.createTemplateFromFile('Index').evaluate()
+function doGet(e) {
+  // ?page=camtest — หน้าทดสอบกล้องแบบไม่ต้องล็อกอิน (เปิดบนทีวี/เครื่องหน้าคลังเพื่อดูว่ากล้องใช้ได้ไหม) ไม่อ่าน/เขียนข้อมูลใด ๆ
+  if (e && e.parameter && e.parameter.page === 'camtest') {
+    return HtmlService.createHtmlOutputFromFile('CamTest')
+      .setTitle('ทดสอบกล้อง')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  }
+  const t = HtmlService.createTemplateFromFile('Index');
+  // ?p=lamps — ลิงก์ลัดจาก QR เปิดหน้านั้นหลัง login · ตัวเล็ก a-z อย่างเดียว ไม่ปล่อยค่าอื่นลงหน้าเว็บ
+  t.startPage = String((e && e.parameter && e.parameter.p) || '').toLowerCase().replace(/[^a-z]/g, '').slice(0, 16);
+  return t.evaluate()
     .setTitle('ระบบ Stock อะไหล่')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+/** ที่อยู่เว็บแอปนี้ (…/exec) — ใช้สร้าง QR ลัดเมนู · ว่าง = ดึงไม่ได้ ให้ผู้ใช้วางเอง */
+function getAppUrl() {
+  requireRole_('LEAD');
+  try { return ScriptApp.getService().getUrl() || ''; } catch (e) { return ''; }
 }
 
 /**
@@ -2058,6 +2576,8 @@ function seedRows_(sh, block, width, numCols, dateCols) {
  * คือระบบที่ไม่มีใครเชื่อภายในสัปดาห์แรก ถ้านับของจริงใหม่ได้ ให้รับเข้าตามที่นับ
  * ถ้ายอมรับตัวเลขเดิมไปก่อน ค่อยรันตัวนี้ แล้วนับสต๊อกจริงให้เร็วที่สุด
  */
+/* ไม่ได้อยู่ใน allowlist ของ Auth.gs ตั้งใจ — รันจาก editor เท่านั้น (ดู SETUP.md)
+   currentUser_() คืน ENG ให้เมื่อไม่มี session จึงผ่าน requireRole_ ตอนรันจาก editor */
 function seedOpeningStock() {
   requireRole_('LEAD');
   const r = seedOpeningStock_();
@@ -2356,11 +2876,469 @@ function backupFolder_() {
  * เว็บแอป deploy แบบ Execute as: Me (ดู SETUP.md) สคริปต์จึงเขียนทะลุ protection
  * ได้ตามปกติ — กันเฉพาะคนที่เปิดชีตใน Google Sheets แล้วพิมพ์เอง
  * เจ้าของไฟล์ยังแก้ได้เสมอ (Google ไม่ยอมให้ถอดสิทธิ์เจ้าของ) เวลาต้องซ่อมข้อมูลด้วยมือ  */
+/* ========================================================================== *
+ *  รูปหลักฐานการเบิก — ถ่ายผู้เบิกทุกครั้งที่กดเบิก เก็บใน Drive แบบส่วนตัว
+ *
+ *  ทางเดิน: หน้าเว็บถ่ายรูป → ย่อ/บีบเป็น JPEG ที่เครื่อง (~50 KB) → uploadIssuePhoto(รูป, ref ของตะกร้า)
+ *           → กดเบิก issue() ส่ง ref เดิม → เซิร์ฟเวอร์เช็กว่ามีรูปของ ref นี้ที่ "คนเดียวกันเพิ่งอัป" → ผูกรูปเข้าใบเบิก
+ *  ทำไมไม่ให้หน้าเว็บส่งรหัสไฟล์มาเอง: ถ้าส่งได้ ใครก็แนบรูปเก่า/รูปคนอื่นเข้าใบเบิกใหม่ได้ — ผูกด้วย ref + ผู้อัป + อายุ 30 นาที
+ *  ตั้ง ISSUE_PHOTO = 1 แล้วไม่มีรูปเบิกไม่ได้ · ข้ามได้เฉพาะ LEAD ขึ้นไป ต้องใส่เหตุผล และลง Issue_Photos + Audit ว่า "เบิกไม่มีรูป"
+ *  โฟลเดอร์ไม่แชร์ให้ใคร (ต่างจากรูปอะไหล่) — เปิดดูผ่านเว็บแอปผ่าน getIssuePhoto เฉพาะ LEAD ขึ้นไป เพราะเป็นรูปใบหน้าพนักงาน
+ * ========================================================================== */
+
+const PHOTO_HEAD = ['Timestamp', 'Ref', 'Issue_ID', 'Photo_ID', 'User', 'Status', 'Reason', 'Month'];
+const PH = { TS:0, REF:1, ISSUE:2, FILE:3, USER:4, STATUS:5, REASON:6, MONTH:7 };
+const PHOTO_MAX_BYTES = 400 * 1024;         // รูปที่ย่อแล้วควรอยู่ราว 40–80 KB · เกินนี้ = หน้าเว็บบีบไม่ถูก/ไม่ใช่รูปจากกล้อง
+const PHOTO_FRESH_MIN = 30;                 // รูปที่อัปไว้ใช้ผูกใบเบิกได้ภายในกี่นาที (กันเอารูปเก่ามาแนบ)
+const PHOTO_FOLDER_KEY = 'issue_photo_folder_id';
+
+function photoSheet_() { return lampSheet_(SH.PHOTOS, PHOTO_HEAD); }
+
+function photoRoot_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty(PHOTO_FOLDER_KEY);
+  if (id) {
+    try { const f = DriveApp.getFolderById(id); f.getName(); return f; } catch (e) { /* หายไป สร้างใหม่ */ }
+  }
+  const name = 'หลักฐานการเบิก - ' + ss_().getName();
+  const hit = DriveApp.getFoldersByName(name);
+  const folder = hit.hasNext() ? hit.next() : DriveApp.createFolder(name);   // ไม่ setSharing — เป็นส่วนตัวของเจ้าของไฟล์
+  props.setProperty(PHOTO_FOLDER_KEY, folder.getId());
+  return folder;
+}
+
+function photoMonthFolder_(root, month) {
+  const hit = root.getFoldersByName(month);
+  return hit.hasNext() ? hit.next() : root.createFolder(month);
+}
+
+/** data URL ของ JPEG → bytes · ตรวจก่อนแตะ Drive/ล็อก */
+function photoDecode_(dataUrl) {
+  const s = String(dataUrl || '');
+  if (s.length > 700000) throw new Error('รูปใหญ่เกินไป — ถ่ายใหม่');
+  const m = s.match(/^data:image\/jpeg;base64,([A-Za-z0-9+\/=\r\n]+)$/);
+  if (!m) throw new Error('ไฟล์ไม่ใช่รูป JPEG — ถ่ายใหม่');
+  const bytes = Utilities.base64Decode(m[1]);
+  if (bytes.length < 1000) throw new Error('รูปเล็กผิดปกติ — ถ่ายใหม่');
+  if (bytes.length > PHOTO_MAX_BYTES) throw new Error('รูปใหญ่เกินไป (' + Math.round(bytes.length / 1024) + ' KB) — ถ่ายใหม่');
+  if ((bytes[0] & 255) !== 0xFF || (bytes[1] & 255) !== 0xD8 || (bytes[2] & 255) !== 0xFF) throw new Error('ไฟล์ไม่ใช่รูป JPEG — ถ่ายใหม่');
+  return bytes;
+}
+
+/** แถวล่าสุดของ ref ที่สถานะอยู่ในรายการ → { row, r } (row = เลขแถวในชีต) · ไม่มี = null */
+function photoRowOf_(rows, ref, statuses) {
+  for (let i = rows.length - 1; i >= 1; i--) {
+    if (String(rows[i][PH.REF]) === ref && statuses.indexOf(String(rows[i][PH.STATUS])) >= 0) return { row: i + 1, r: rows[i] };
+  }
+  return null;
+}
+
+/**
+ * อัปรูปผู้เบิกของตะกร้าหนึ่ง (ref ของตะกร้า) — ถ่ายใหม่ได้: ครั้งใหม่แทนของเก่าที่ยังไม่ผูกใบเบิก (ไฟล์เก่าเข้าถังขยะ)
+ * ผูกใบเบิกแล้ว (OK) แก้ไม่ได้ — เป็นหลักฐาน
+ */
+function uploadIssuePhoto(dataUrl, ref) {
+  requireRole_('TECH');
+  ref = String(ref || '').trim();
+  if (!/^[A-Za-z0-9_-]{6,64}$/.test(ref)) throw new Error('ไม่มีรหัสอ้างอิงใบเบิก — โหลดหน้าใหม่แล้วลองอีกครั้ง');
+  const bytes = photoDecode_(dataUrl);
+  return lock_(function () {
+    const me = currentUser_(), sh = photoSheet_(), rows = sh.getDataRange().getValues();
+    if (photoRowOf_(rows, ref, ['OK', 'SKIPPED'])) throw new Error('ใบเบิกนี้ถูกบันทึกไปแล้ว — เริ่มตะกร้าใหม่');
+    const prev = photoRowOf_(rows, ref, ['UPLOADED']);
+    if (prev) {
+      if (String(prev.r[PH.USER]).toLowerCase() !== String(me.email).toLowerCase()) throw new Error('รหัสอ้างอิงนี้ถูกใช้โดยบัญชีอื่น');
+      try { DriveApp.getFileById(String(prev.r[PH.FILE])).setTrashed(true); } catch (e) { /* ไฟล์หายไปแล้วก็ช่าง */ }
+      sh.getRange(prev.row, PH.STATUS + 1, 1, 1).setValues([['DISCARDED']]);
+    }
+    const now = new Date(), month = Utilities.formatDate(now, tz_(), 'yyyy-MM');
+    const name = Utilities.formatDate(now, tz_(), 'yyyyMMdd-HHmmss') + '_' + ref + '.jpg';
+    const file = photoMonthFolder_(photoRoot_(), month).createFile(Utilities.newBlob(bytes, 'image/jpeg', name));
+    appendRows_(sh, [[now, ref, '', file.getId(), me.email, 'UPLOADED', '', month]]);
+    return { ok: true, name: name, kb: Math.round(bytes.length / 1024) };
+  });
+}
+
+/**
+ * ตรวจเรื่องรูปก่อนเขียนใบเบิก — คืนแผนที่จะบันทึกหลังเขียนสำเร็จ: { mode:'OK', row } | { mode:'SKIPPED', reason } | null
+ * ISSUE_PHOTO ปิดอยู่ = ไม่บังคับ (มีรูปที่อัปมาก็ผูกให้ ไม่มีก็ผ่าน)
+ */
+function photoPlan_(cfg, doc, clientRef, me) {
+  const on = cfg.ISSUE_PHOTO === '1';
+  let up = null;
+  if (clientRef) {
+    const hit = photoRowOf_(photoSheet_().getDataRange().getValues(), clientRef, ['UPLOADED']);
+    if (hit && String(hit.r[PH.USER]).toLowerCase() === String(me.email).toLowerCase()) up = hit;
+  }
+  if (up) {
+    const ts = up.r[PH.TS] instanceof Date ? up.r[PH.TS].getTime() : 0;
+    if (Date.now() - ts > PHOTO_FRESH_MIN * 60000) throw new Error('รูปที่ถ่ายไว้เก่าเกิน ' + PHOTO_FRESH_MIN + ' นาที — ถ่ายใหม่ก่อนเบิก');
+    return { mode: 'OK', row: up.row };
+  }
+  if (!on) return null;
+  const skip = doc && doc.noPhoto;
+  if (skip) {
+    if (!hasRole_('LEAD')) throw new Error('เบิกโดยไม่มีรูปได้เฉพาะหัวหน้าช่างขึ้นไป');
+    const reason = String(skip.reason || '').trim();
+    if (reason.length < 3) throw new Error('ใส่เหตุผลที่เบิกโดยไม่มีรูป');
+    return { mode: 'SKIPPED', reason: reason.slice(0, 200) };
+  }
+  throw new Error('ต้องถ่ายรูปผู้เบิกก่อนเบิก');
+}
+
+/** ผูกรูปเข้าใบเบิกที่เขียนสำเร็จแล้ว — ห้าม throw: ใบเบิกลงบัญชีไปแล้ว ถ้า throw ตรงนี้จะกลายเป็นเบิกซ้ำตอนกดใหม่ */
+function photoLink_(plan, issueId, clientRef, me) {
+  if (!plan) return;
+  try {
+    const sh = photoSheet_();
+    if (plan.mode === 'OK') {
+      sh.getRange(plan.row, PH.ISSUE + 1, 1, 1).setValues([[issueId]]);
+      sh.getRange(plan.row, PH.STATUS + 1, 1, 1).setValues([['OK']]);
+    } else {
+      appendRows_(sh, [[new Date(), clientRef, issueId, '', me.email, 'SKIPPED', plan.reason, Utilities.formatDate(new Date(), tz_(), 'yyyy-MM')]]);
+      logAudit_('ISSUE_NO_PHOTO', issueId, [['เบิกโดยไม่มีรูป', '', plan.reason]]);
+    }
+  } catch (e) {
+    try { logAudit_('PHOTO_LINK_FAIL', issueId, [['ผูกรูปไม่สำเร็จ', '', String(e && e.message || e)]]); } catch (e2) { /* ไม่มีอะไรจะทำต่อ */ }
+  }
+}
+
+/** issueId → 'OK' | 'SKIPPED' (ใช้โชว์ป้าย 📷 ในรายการ — LEAD ขึ้นไปเท่านั้น) */
+function photoStatusMap_() {
+  const out = {};
+  if (!hasRole_('LEAD')) return out;
+  const sh = ss_().getSheetByName(SH.PHOTOS);
+  if (!sh || sh.getLastRow() < 2) return out;
+  const rows = sh.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    const st = String(rows[i][PH.STATUS]), id = String(rows[i][PH.ISSUE]);
+    if (id && (st === 'OK' || st === 'SKIPPED')) out[id] = st;
+  }
+  return out;
+}
+
+/** เปิดดูรูปผู้เบิกของใบเบิกหนึ่ง — LEAD ขึ้นไป · คืนรูปเป็น data URL (ไม่แชร์ไฟล์ออกนอกระบบ) */
+function getIssuePhoto(issueId) {
+  requireRole_('LEAD');
+  issueId = String(issueId || '').trim();
+  const sh = ss_().getSheetByName(SH.PHOTOS);
+  const rows = sh && sh.getLastRow() > 1 ? sh.getDataRange().getValues() : [];
+  for (let i = rows.length - 1; i >= 1; i--) {
+    if (String(rows[i][PH.ISSUE]) !== issueId) continue;
+    const st = String(rows[i][PH.STATUS]);
+    if (st === 'SKIPPED') return { issueId: issueId, skipped: true, reason: String(rows[i][PH.REASON]), by: String(rows[i][PH.USER]), ts: ymdhm_(rows[i][PH.TS]) };
+    if (st !== 'OK') continue;
+    try {
+      const blob = DriveApp.getFileById(String(rows[i][PH.FILE])).getBlob();
+      return { issueId: issueId, by: String(rows[i][PH.USER]), ts: ymdhm_(rows[i][PH.TS]),
+               dataUrl: 'data:image/jpeg;base64,' + Utilities.base64Encode(blob.getBytes()) };
+    } catch (e) {
+      return { issueId: issueId, missing: true, by: String(rows[i][PH.USER]), ts: ymdhm_(rows[i][PH.TS]) };
+    }
+  }
+  return { issueId: issueId, none: true };
+}
+
+/**
+ * ย้ายโฟลเดอร์เดือนที่เก่ากว่า ISSUE_PHOTO_KEEP_MONTHS ไปไว้ใน "เก็บถาวร" — รันเองจาก Apps Script editor (หรือตั้ง trigger รายเดือน)
+ * ไม่ลบรูป (หลักฐาน) แค่แยกออกจากโฟลเดอร์ใช้งาน · ไม่อยู่ใน API ของหน้าเว็บ
+ */
+function archiveIssuePhotos() {
+  const keep = Math.max(1, Number(getSettings().ISSUE_PHOTO_KEEP_MONTHS) || 12);
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - keep);
+  const cutoff = Utilities.formatDate(d, tz_(), 'yyyy-MM');
+  const root = photoRoot_();
+  const hit = root.getFoldersByName('เก็บถาวร');
+  const arch = hit.hasNext() ? hit.next() : root.createFolder('เก็บถาวร');
+  const moved = [];
+  const it = root.getFolders();
+  while (it.hasNext()) {
+    const f = it.next(), n = f.getName();
+    if (/^\d{4}-\d{2}$/.test(n) && n < cutoff) { f.moveTo(arch); moved.push(n); }
+  }
+  Logger.log('ย้ายโฟลเดอร์รูปเก่ากว่า ' + cutoff + ': ' + (moved.join(', ') || 'ไม่มี'));
+  return moved;
+}
+
+/* ========================================================================== *
+ *  ซิงก์อะไหล่จากชีตเดิม — "อะไหล่สต็อก" และ "อะไหล่สินเปลือง" ที่หัวหน้าช่างอัปเดตเอง
+ *
+ *  ระบบอ่านจาก Parts + Batches_FIFO เท่านั้น อะไหล่ที่เพิ่มในสองชีตเดิมจึงไม่ขึ้นในระบบ
+ *  ปุ่มนี้ดูตัวอย่างก่อน (syncPreview อ่านอย่างเดียว) แล้วเขียนเฉพาะที่ผู้ใช้ติ๊กเลือก (syncApply)
+ *
+ *  กติกา
+ *   - อะไหล่ที่ยังไม่มีใน Parts → เพิ่มแถว + ยอดยกมา (batch) ตามจำนวนในชีต
+ *   - อะไหล่ที่มีแล้ว → เติมเฉพาะ "ช่องที่ว่าง" (ชื่อ/เครื่อง/Level/MOQ/ตำแหน่ง) ไม่เขียนทับค่าที่มีอยู่
+ *   - ยอด: ใช้ "นับจริง" ถ้ามี ไม่งั้นใช้ "คงเหลือ" · ชีตมากกว่าระบบ → เติมส่วนต่าง (ADJUST)
+ *     ชีตน้อยกว่าระบบ → เตือนอย่างเดียว ไม่ตัดให้เอง (ของที่เบิกผ่านระบบแล้วชีตเดิมอาจยังไม่ลด)
+ *   - Active = FALSE → ไม่ยุ่ง แค่รายงาน
+ *   - apply คำนวณแผนใหม่ใน lock ทุกครั้ง ไม่เชื่อตัวอย่างที่ค้างอยู่ในหน้าจอ
+ * ========================================================================== */
+
+const SYNC_SOURCES = [
+  { names: ['อะไหล่สต็อก'], category: 'อะไหล่' },
+  { names: ['อะไหล่สินเปลือง', 'อะไหล่สิ้นเปลือง'], category: 'สิ้นเปลือง' }
+];
+/** คอลัมน์ของชีตเดิม (0-based) — ทั้งสองชีตเรียงเหมือนกัน A..N */
+const SC = { CODE: 0, NAME: 1, POS: 5, MACHINE: 6, LEVEL: 7, BOOK: 8, COUNTED: 9, MOQ: 10, LOC: 13 };
+
+function syncNorm_(s) { return String(s == null ? '' : s).replace(/[\s ​-‍﻿]+/g, '').toLowerCase(); }
+
+/** ตัวเลขจากช่องชีต: 12 · "1,200" · ว่าง/ข้อความ → null */
+function syncNum_(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  const s = String(v == null ? '' : v).replace(/,/g, '').trim();
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null;
+}
+
+/** จับคู่ข้อความเครื่องจักรในชีตเดิม ("Mixer 1  106 KW") กับรหัสในชีต Machines — ชื่อ/รหัสที่ยาวที่สุดที่อยู่ในข้อความ */
+function syncMachine_(text, idx) {
+  const t = syncNorm_(text);
+  if (!t) return '';
+  let best = '', len = 0;
+  idx.forEach(function (m) {
+    [m.nameN, m.codeN].forEach(function (k) {
+      if (k && k.length >= 3 && k.length > len && t.indexOf(k) >= 0) { best = m.code; len = k.length; }
+    });
+  });
+  return best;
+}
+
+function syncSheetRows_(spec) {
+  for (let i = 0; i < spec.names.length; i++) {
+    const sh = ss_().getSheetByName(spec.names[i]);
+    if (sh) return { name: spec.names[i], rows: sh.getDataRange().getValues() };
+  }
+  return null;
+}
+
+/** แผนซิงก์ — อ่านอย่างเดียว ใช้ทั้งตอนดูตัวอย่างและตอนยืนยัน */
+function syncPlan_() {
+  const pRows = sheet_(SH.PARTS).getDataRange().getValues();
+  const bRows = sheet_(SH.BATCHES).getDataRange().getValues();
+  const have = {};                          // รหัส (ตัวพิมพ์เล็ก) -> แถวใน Parts
+  for (let i = 1; i < pRows.length; i++) {
+    const code = String(pRows[i][PT.PART]).trim();
+    if (code && !have[code.toLowerCase()]) {
+      have[code.toLowerCase()] = { part: code, row: i + 1, name: String(pRows[i][PT.NAME] || ''), active: pRows[i][PT.ACTIVE] !== false, r: pRows[i] };
+    }
+  }
+  const sys = {};
+  for (let i = 1; i < bRows.length; i++) {
+    const p = String(bRows[i][B.PART]).trim();
+    if (p) sys[p] = (sys[p] || 0) + (Number(bRows[i][B.QTY_LEFT]) || 0);
+  }
+  const mSh = ss_().getSheetByName(SH.MACHINES), mIdx = [];
+  if (mSh) {
+    const mRows = mSh.getDataRange().getValues();
+    for (let i = 1; i < mRows.length; i++) {
+      const code = String(mRows[i][MC.CODE]).trim();
+      if (code && mRows[i][MC.ACTIVE] !== false) mIdx.push({ code: code, codeN: syncNorm_(code), nameN: syncNorm_(mRows[i][MC.NAME]) });
+    }
+  }
+
+  const plan = { sheets: [], newParts: [], fills: [], adds: [], less: [], inactive: [],
+                 skipped: [], dupes: [], unmapped: {}, machineMap: {}, noQty: 0 };
+  const seen = {};
+  const skip = function (sheet, row, reason) { plan.skipped.push({ sheet: sheet, row: row, reason: reason }); };
+
+  SYNC_SOURCES.forEach(function (spec) {
+    const src = syncSheetRows_(spec);
+    if (!src) { plan.sheets.push({ name: spec.names[0], found: false, rows: 0 }); return; }
+    const rows = src.rows;
+    let h = -1;
+    for (let i = 0; i < Math.min(rows.length, 10); i++) {
+      if (syncNorm_(rows[i][SC.CODE]).indexOf('รหัสสินค้า') >= 0) { h = i; break; }
+    }
+    if (h < 0) throw new Error('ชีต "' + src.name + '": ไม่พบหัวตาราง "รหัสสินค้า" ใน 10 แถวแรก');
+    const need = [[SC.MACHINE, 'เครื่อง'], [SC.LEVEL, 'level'], [SC.BOOK, 'คง'], [SC.MOQ, 'moq']];
+    need.forEach(function (n) {
+      if (syncNorm_(rows[h][n[0]]).indexOf(n[1]) < 0) {
+        throw new Error('ชีต "' + src.name + '": หัวตารางคอลัมน์ ' + String.fromCharCode(65 + n[0]) + ' ควรเป็น "' + n[1] + '" แต่เป็น "' + String(rows[h][n[0]]).trim() +
+                        '" — มีการแทรก/สลับคอลัมน์ ต้องแก้ตัวซิงก์ก่อน');
+      }
+    });
+    plan.sheets.push({ name: src.name, found: true, rows: rows.length - h - 1, headerRow: h + 1 });
+
+    for (let i = h + 1; i < rows.length; i++) {
+      const r = rows[i], row = i + 1;
+      const code = String(r[SC.CODE] == null ? '' : r[SC.CODE]).trim();
+      const name = String(r[SC.NAME] == null ? '' : r[SC.NAME]).trim();
+      if (!code && !name) continue;
+      if (!code) { skip(src.name, row, 'ไม่มีรหัสสินค้า (ชื่อ "' + name + '")'); continue; }
+      if (syncNorm_(code).indexOf('รหัสสินค้า') >= 0) continue;
+      if (!/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(code)) { skip(src.name, row, 'ไม่ใช่รูปแบบรหัสอะไหล่: "' + code.slice(0, 40) + '"'); continue; }
+      const key = code.toLowerCase();
+      if (seen[key]) { plan.dupes.push(code + ' — แถว ' + row + ' ของ "' + src.name + '" ซ้ำกับ ' + seen[key] + ' (ใช้แถวแรก)'); continue; }
+      seen[key] = '"' + src.name + '" แถว ' + row;
+
+      const counted = syncNum_(r[SC.COUNTED]), book = syncNum_(r[SC.BOOK]);
+      const qty = counted !== null ? counted : book;
+      const qtySrc = counted !== null ? 'นับจริง' : (book !== null ? 'คงเหลือ' : '');
+      if (qty !== null && qty < 0) { skip(src.name, row, code + ': จำนวนติดลบ (' + qty + ')'); continue; }
+
+      const mText = String(r[SC.MACHINE] == null ? '' : r[SC.MACHINE]).trim();
+      const mach = syncMachine_(mText, mIdx);
+      if (mText) {
+        plan.machineMap[mText] = mach;
+        if (!mach) plan.unmapped[mText] = (plan.unmapped[mText] || 0) + 1;
+      }
+      const lv = String(r[SC.LEVEL] == null ? '' : r[SC.LEVEL]).trim().toUpperCase().slice(0, 1);
+      const level = /[A-Z]/.test(lv) ? lv : '';
+      const moqN = syncNum_(r[SC.MOQ]);
+      const moq = moqN > 0 ? moqN : 0;
+      const position = String(r[SC.POS] == null ? '' : r[SC.POS]).trim();
+      const location = String(r[SC.LOC] == null ? '' : r[SC.LOC]).trim();
+      const ex = have[key];
+
+      if (!ex) {
+        if (!name) { skip(src.name, row, code + ': ไม่มีชื่อรายการ — เพิ่มเป็นอะไหล่ใหม่ไม่ได้'); continue; }
+        if (qty === null) plan.noQty++;
+        plan.newParts.push({ part: code, name: name, category: spec.category, qty: qty > 0 ? qty : 0, qtySrc: qtySrc,
+                             machine: mach, level: level, moq: moq, position: position, location: location,
+                             sheet: src.name, row: row });
+        continue;
+      }
+      if (!ex.active) { plan.inactive.push({ part: ex.part, name: ex.name, sheet: src.name, row: row, src: qty }); continue; }
+
+      const f = {}, cur = ex.r;
+      if (!String(cur[PT.NAME] || '').trim() && name) f.name = name;
+      if (!String(cur[PT.MACHINE] || '').trim() && mach) f.machine = mach;
+      if (!String(cur[PT.LEVEL] || '').trim() && level) f.level = level;
+      if (!(Number(cur[PT.MOQ]) > 0) && moq > 0) f.moq = moq;
+      if (!String(cur[PT.POS] || '').trim() && position) f.position = position;
+      if (!String(cur[PT.LOC] || '').trim() && location) f.location = location;
+      if (Object.keys(f).length) plan.fills.push({ part: ex.part, name: ex.name, row: ex.row, fields: f });
+
+      if (qty === null) { plan.noQty++; continue; }
+      const s = sys[ex.part] || 0, diff = round2_(qty - s);
+      const item = { part: ex.part, name: ex.name, sys: s, src: qty, diff: diff, qtySrc: qtySrc, sheet: src.name, row: row };
+      if (diff > 0) plan.adds.push(item);
+      else if (diff < 0) plan.less.push(item);
+    }
+  });
+  if (!plan.sheets.some(function (s) { return s.found; })) {
+    throw new Error('ไม่พบชีต "อะไหล่สต็อก" หรือ "อะไหล่สินเปลือง" ในไฟล์นี้ — ตรวจว่าเปิดสคริปต์จากไฟล์ที่ถูกต้อง');
+  }
+  return plan;
+}
+
+/** ดูตัวอย่าง — อ่านอย่างเดียว */
+function syncPreview() {
+  requireRole_('LEAD');
+  const p = syncPlan_();
+  p.skippedTotal = p.skipped.length;
+  p.skipped = p.skipped.slice(0, 200);
+  return p;
+}
+
+/**
+ * ยืนยันซิงก์เฉพาะรายการที่ติ๊ก
+ * @param {{ref:string, newParts:string[], fills:string[], adds:string[], cuts:string[]}} opts รหัสอะไหล่ที่ผู้ใช้เลือกในแต่ละกลุ่ม
+ */
+function syncApply(opts) {
+  requireRole_('LEAD');
+  opts = opts || {};
+  return lock_(function () {
+    const ref = String(opts.ref || '').trim();
+    const already = doneBefore_(ref);
+    if (already) return { duplicate: true, id: already };
+
+    const plan = syncPlan_();                     // คำนวณใหม่ใน lock — ไม่เชื่อตัวอย่างที่ค้างหน้าจอ
+    const want = function (list) {
+      const m = {};
+      (list || []).forEach(function (x) { m[String(x).trim().toLowerCase()] = true; });
+      return m;
+    };
+    const wNew = want(opts.newParts), wFill = want(opts.fills), wAdd = want(opts.adds), wCut = want(opts.cuts);
+    const news = plan.newParts.filter(function (x) { return wNew[x.part.toLowerCase()]; });
+    const fills = plan.fills.filter(function (x) { return wFill[x.part.toLowerCase()]; });
+    const adds = plan.adds.filter(function (x) { return wAdd[x.part.toLowerCase()]; });
+    const cuts = plan.less.filter(function (x) { return wCut[x.part.toLowerCase()]; });
+
+    const id = id_('SYN');
+    const ts = new Date();
+    const stamp = Utilities.formatDate(ts, tz_(), 'yyMMddHHmmss');
+    const pSh = sheet_(SH.PARTS), bSh = sheet_(SH.BATCHES);
+    const pRows = pSh.getDataRange().getValues();
+    const bRows = bSh.getDataRange().getValues();
+    const defCost = {};
+    for (let i = 1; i < pRows.length; i++) defCost[String(pRows[i][PT.PART]).trim()] = Number(pRows[i][PT.COST]) || 0;
+
+    // 1) เติมช่องว่างของอะไหล่ที่มีแล้ว — เขียนทีละคอลัมน์ ไม่แตะคอลัมน์อื่น (ช่องติ๊ก Active อยู่รอดแน่)
+    const colOf = { name: PT.NAME, machine: PT.MACHINE, level: PT.LEVEL, moq: PT.MOQ, position: PT.POS, location: PT.LOC };
+    const touched = {};
+    fills.forEach(function (f) {
+      Object.keys(f.fields).forEach(function (k) { pRows[f.row - 1][colOf[k]] = f.fields[k]; touched[colOf[k]] = true; });
+    });
+    Object.keys(touched).forEach(function (c) {
+      const vals = [];
+      for (let i = 1; i < pRows.length; i++) vals.push([pRows[i][c]]);
+      pSh.getRange(2, Number(c) + 1, vals.length, 1).setValues(vals);
+    });
+
+    // 2) อะไหล่ใหม่ + ยอดยกมา
+    const batchRows = [], moves = [];
+    let seq = 0, totalQty = 0;
+    const mv = function (type, part, qty, batchId, value, reason) {
+      moves.push([ts, 'M' + stamp + '-S' + (++seq), type, part, qty, batchId, round2_(value), reason, user_(), id]);
+    };
+    if (news.length) {
+      const rows = news.map(function (x) {
+        return [x.part, x.name, x.category, 'ชิ้น', x.location, 0, 0, 0, '', x.machine, true, '', x.moq, x.level, x.position];
+      });
+      const start = pSh.getLastRow() + 1;
+      appendRows_(pSh, rows);
+      pSh.getRange(start, PT.ACTIVE + 1, rows.length, 1).insertCheckboxes().setValue(true);
+      news.forEach(function (x, n) {
+        if (!(x.qty > 0)) return;
+        const batchId = 'B' + stamp + '-N' + (n + 1);
+        batchRows.push([batchId, x.part, ts, '', x.qty, x.qty, 0, 'ยอดยกมา', id]);
+        mv('RECEIVE', x.part, x.qty, batchId, 0, 'ยอดยกมาจากชีตเดิม (ซิงก์ ' + x.sheet + ')');
+        totalQty += x.qty;
+      });
+    }
+
+    // 3) ชีตมากกว่าระบบ → เติมส่วนต่าง (ชนิด ADJUST เหมือนนับสต๊อกเจอของเกิน)
+    adds.forEach(function (x, n) {
+      const batchId = 'B' + stamp + '-A' + (n + 1);
+      const cost = lastCost_(bRows, x.part, defCost[x.part]);
+      batchRows.push([batchId, x.part, ts, '', x.diff, x.diff, cost, 'ซิงก์จากชีต', id]);
+      mv('ADJUST', x.part, x.diff, batchId, x.diff * cost, 'ซิงก์ยอดจากชีต ' + x.sheet + ' (' + x.qtySrc + ' ' + x.src + ' · ระบบ ' + x.sys + ')');
+      totalQty += x.diff;
+    });
+
+    // 4) ชีตน้อยกว่าระบบ → ตัดส่วนต่างตาม FIFO/FEFO (ชนิด ADJUST เหมือนนับสต๊อกเจอของขาด) · ตัดจาก batch เดิม ไม่สร้างใหม่
+    let cutQty = 0;
+    cuts.forEach(function (x) {
+      const q = -x.diff;
+      const draw = drawFifo_(bRows, x.part, q, true);   // แผนคำนวณในล็อกนี้แล้ว ของพอแน่ — ถ้าไม่พอจะ throw ก่อนเขียนอะไร
+      mv('ADJUST', x.part, x.diff, picksLabel_(draw.picks), -draw.cost,
+        'ซิงก์ยอดจากชีต ' + x.sheet + ' (' + x.qtySrc + ' ' + x.src + ' · ระบบ ' + x.sys + ') ลดให้ตรงชีต');
+      cutQty += q;
+    });
+    if (cuts.length) saveBatchQty_(bSh, bRows);          // ต้องก่อน appendRows_ ของ batch ใหม่ (แถวยังตรงกับ bRows)
+
+    appendRows_(bSh, batchRows);
+    appendRows_(sheet_(SH.MOVES), moves);
+    logAudit_('SYNC_SHEET', 'อะไหล่สต็อก+สินเปลือง', [
+      ['อะไหล่ใหม่', '', news.length], ['เติมช่องว่าง', '', fills.length], ['ปรับยอดเพิ่ม (ชิ้น)', '', totalQty],
+      ['ปรับยอดลด (ชิ้น)', '', cutQty]]);
+    rememberDone_(ref, id, 'SYNC');
+    SpreadsheetApp.flush();
+    return { id: id, newParts: news.length, fills: fills.length, adds: adds.length, qty: totalQty,
+             cuts: cuts.length, cutQty: cutQty };
+  });
+}
+
 const LOCKED_SHEETS = [
   [SH.BATCHES,  'ยอดคงเหลือมาจากชีตนี้ — แก้มือแล้วสต๊อกเพี้ยนทั้งระบบ ใช้หน้ารับเข้า/เบิก/นับสต๊อกแทน'],
   [SH.MOVES,    'บันทึกความเคลื่อนไหว — หลักฐานย้อนหลัง'],
   [SH.ISSUES,   'ประวัติการเบิก — หลักฐานย้อนหลัง'],
   [SH.BLADELOG, 'ประวัติใบมีด — หลักฐานย้อนหลัง'],
+  [SH.TOOLLOG,  'ประวัติยืม/คืน/สอบเทียบเครื่องมือ — หลักฐานสอบเทียบสำหรับออดิท'],
+  [SH.PHOTOS,   'รูปหลักฐานการเบิก — แก้แล้วรูปไม่ตรงใบเบิก'],
+  [SH.LAMPLOG,  'ประวัติหลอด UV — ลงทะเบียน/ติดตั้ง/ถอด/หมดอายุ หลักฐานย้อนหลัง'],
   [SH.AUDIT,    'บันทึกการแก้ไข — แก้แล้วสอบย้อนไม่ได้'],
   [SH.REFLOG,   'คีย์กันบันทึกซ้ำ — ลบแล้วรายการเดิมอาจถูกบันทึกซ้ำ'],
   [SH.USERS,    'ผู้ใช้ สิทธิ์ และ PIN — แก้ช่อง Role เองเท่ากับยกสิทธิ์ให้ตัวเอง ใช้หน้าตั้งค่าแทน']
@@ -2446,6 +3424,10 @@ function setup() {
   make(SH.TOOLS, TL_LABELS);
   make(SH.BLADES, BL_LABELS);
   make(SH.BLADELOG, ['Timestamp', 'Blade_ID', 'Action', 'Machine', 'Position', 'Days', 'User', 'Note']);
+  make(SH.TOOLLOG, TOOLLOG_HEAD);
+  make(SH.LAMPS, LP_LABELS);
+  make(SH.LAMPLOG, LAMPLOG_HEAD);
+  make(SH.PHOTOS, PHOTO_HEAD);
   make(SH.REFLOG, ['Timestamp', 'Ref', 'Doc_ID', 'Type']);
 
   const machines = make(SH.MACHINES, ['Machine_Code', 'Name', 'Area', 'Active']);

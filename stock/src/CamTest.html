@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<!--! Free CMMS for poor engineers — https://github.com/twnote05/Free-CMMS-For-poor-Engineer
+     Required Notice: Copyright 2026 IE จอมขี้เกียจ
+     PolyForm Noncommercial 1.0.0 — ห้ามใช้เชิงพาณิชย์ · ดู LICENSE.md -->
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>ทดสอบกล้อง</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 24px; font-size: 22px; line-height: 1.5; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  p { margin: 6px 0 14px; color: #475569; }
+  button { font-size: 24px; padding: 14px 26px; margin: 0 10px 10px 0; border: 3px solid #0f172a; border-radius: 12px; background: #fff; cursor: pointer; }
+  button:focus { outline: 6px solid #14b8a6; outline-offset: 2px; background: #ccfbf1; }
+  button[disabled] { opacity: .4; cursor: default; }
+  video, img { display: block; width: 100%; max-width: 640px; max-height: 360px; background: #0f172a; border-radius: 12px; margin: 10px 0; }
+  img { background: #fff; }
+  #verdict { font-size: 30px; font-weight: 700; margin: 12px 0; }
+  .ok { color: #0f766e; } .bad { color: #b91c1c; }
+  pre { background: #fff; border: 2px solid #cbd5e1; border-radius: 12px; padding: 12px; white-space: pre-wrap; word-break: break-all; font-size: 18px; }
+</style>
+</head>
+<body>
+<h1>ทดสอบกล้อง</h1>
+<p>เปิดหน้านี้บนเครื่องที่จะใช้เบิกอะไหล่ แล้วเลื่อนไปกด “เปิดกล้อง” (ไม่ต้องล็อกอิน · ไม่บันทึกอะไร)</p>
+<div>
+  <button id="go" autofocus>▶ เปิดกล้อง</button>
+  <button id="shot" disabled>📸 ถ่ายรูปทดสอบ</button>
+</div>
+<div id="verdict">ยังไม่ได้ทดสอบ</div>
+<video id="v" autoplay muted playsinline></video>
+<img id="img" alt="">
+<h2>ผลการตรวจ (ถ่ายภาพหน้าจอส่งให้ผู้ดูแลระบบได้เลย)</h2>
+<pre id="out"></pre>
+
+<script>
+(function () {
+  var out = document.getElementById('out'), verdict = document.getElementById('verdict');
+  var go = document.getElementById('go'), shot = document.getElementById('shot'), v = document.getElementById('v');
+  var rows = [], stream = null;
+
+  function log(k, val) { rows.push(k + ': ' + val); out.textContent = rows.join('\n'); }
+  function say(text, good) { verdict.textContent = text; verdict.className = good ? 'ok' : 'bad'; }
+
+  log('เวลา', new Date().toLocaleString());
+  log('เบราว์เซอร์/แอป (UA)', navigator.userAgent);
+  log('หน้า https (จำเป็นสำหรับกล้อง)', window.isSecureContext ? 'ใช่' : 'ไม่ใช่ — กล้องจะถูกบล็อก');
+  log('อยู่ในกรอบ iframe (เว็บ Apps Script)', window.top !== window.self ? 'ใช่' : 'ไม่ใช่');
+  log('รองรับ mediaDevices', navigator.mediaDevices ? 'มี' : 'ไม่มี');
+
+  function hint(e) {
+    var n = e && e.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'ไม่ได้รับอนุญาตให้ใช้กล้อง — เบราว์เซอร์/แอปบนอุปกรณ์นี้บล็อกกล้อง (ถ้าเป็นแอป WebView ต้องให้แอปขอสิทธิ์กล้อง)';
+    if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'ไม่พบกล้อง — อุปกรณ์นี้ไม่รู้จักกล้องที่เสียบอยู่ (หลายรุ่นของ Android TV ไม่รองรับกล้อง USB)';
+    if (n === 'NotReadableError') return 'กล้องถูกโปรแกรมอื่นใช้อยู่ หรือไดรเวอร์เปิดกล้องไม่ได้';
+    return 'เปิดกล้องไม่ได้';
+  }
+
+  function devices(tag) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) { log('รายการอุปกรณ์ ' + tag, 'ตรวจไม่ได้'); return Promise.resolve(); }
+    return navigator.mediaDevices.enumerateDevices().then(function (list) {
+      var cams = list.filter(function (d) { return d.kind === 'videoinput'; });
+      log('กล้อง (videoinput) ' + tag, cams.length + ' ตัว' + (cams.length ? ' — ' + cams.map(function (c) { return c.label || '(ไม่มีชื่อ)'; }).join(', ') : ''));
+    }).catch(function (e) { log('รายการอุปกรณ์ ' + tag, 'ตรวจไม่ได้: ' + e.name); });
+  }
+
+  devices('ก่อนขอสิทธิ์');
+
+  go.onclick = function () {
+    say('กำลังเปิดกล้อง… ถ้ามีหน้าต่างขอสิทธิ์ ให้เลือกอนุญาต', true);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      log('ผลเปิดกล้อง', 'ล้มเหลว — เบราว์เซอร์/แอปนี้ไม่มี getUserMedia');
+      say('❌ ใช้ไม่ได้ — เบราว์เซอร์/แอปนี้ไม่รองรับกล้อง', false);
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }).then(function (s) {
+      stream = s;
+      v.srcObject = s;
+      var t = s.getVideoTracks()[0], st = t.getSettings ? t.getSettings() : {};
+      log('ผลเปิดกล้อง', 'สำเร็จ');
+      log('ชื่อกล้อง', t.label || '(ไม่มีชื่อ)');
+      log('ความละเอียด/เฟรมเรต', (st.width || '?') + ' x ' + (st.height || '?') + ' @ ' + (st.frameRate || '?') + ' fps');
+      shot.disabled = false;
+      say('✅ เปิดกล้องได้ — ถ้าเห็นภาพสดด้านล่างจอ ใช้เบิกจริงได้ · ลองกดถ่ายรูปทดสอบต่อ', true);
+      return devices('หลังขอสิทธิ์');
+    }).catch(function (e) {
+      log('ผลเปิดกล้อง', 'ล้มเหลว — ' + (e && e.name) + ': ' + (e && e.message));
+      log('คำแนะนำ', hint(e));
+      say('❌ ใช้ไม่ได้ — ' + hint(e), false);
+    });
+  };
+
+  shot.onclick = function () {
+    if (!stream || !v.videoWidth) { log('ถ่ายรูป', 'ยังไม่มีภาพจากกล้อง'); return; }
+    var k = Math.min(1, 800 / Math.max(v.videoWidth, v.videoHeight));
+    var c = document.createElement('canvas');
+    c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    var url = c.toDataURL('image/jpeg', 0.65);
+    document.getElementById('img').src = url;
+    log('ถ่ายรูปทดสอบ', c.width + ' x ' + c.height + ' · ขนาดไฟล์ ≈ ' + Math.round(url.length * 0.75 / 1024) + ' KB');
+    say('✅ ถ่ายรูปได้ — เปิดตั้งค่า ISSUE_PHOTO = 1 ได้เลย', true);
+  };
+})();
+</script>
+</body>
+</html>
